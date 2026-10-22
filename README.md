@@ -13,3 +13,9 @@ Install root dependencies with the Sites installer. Build automatically installs
 Plan → Import JSON opens a paste-and-preview importer. The Sample & ChatGPT prompt tab documents version 1, includes copyable sample JSON and prompt text, and supplies a catalogue lookup for exact exercise names/IDs. Parsing rejects unknown exercises/fields, invalid prescriptions and broken schedule references before any store update. Imports add routines through the original stamped store and D1 sync path. Weekly schedule replacement is opt-in and switches to fixed-week mode; workout history and existing routines are preserved.
 
 Importer regression checks: `npm --prefix source-opengym/frontend test -- src/lib/plan-json.test.js src/lib/plan-share.test.js`.
+
+## Resting heart rate
+
+Stats → Resting heart rate provides one manual reading per date (bpm), optional notes, editing/deletion, a 7-calendar-day average, and 30/90/all-time charts. The `restingHeartRate` state list is included in existing backup/export and D1 synchronization. Both client and API sync rules include dated-entry merges, edit clocks, removal records, and resets. Cached clients that omit this new field cannot implicitly erase it. There is no automatic watch or Apple Health ingestion.
+
+A profile-scoped Health import endpoint accepts validated daily resting heart rate readings without overwriting existing dates. It is disabled unless a short-lived `RHR_IMPORT_GRANT` secret is configured; the grant is removed and the saved version redeployed after an import. Health values and import credentials are never bundled with the source or frontend assets. Imported fractional daily averages retain their stored precision.

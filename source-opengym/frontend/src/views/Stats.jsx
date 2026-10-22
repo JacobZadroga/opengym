@@ -644,6 +644,10 @@ export default function Stats() {
 
     </div>
 
+    <div className="card row between" style={{gap:12,marginBottom:16}}>
+      <div><h2 style={{margin:0}}>Resting heart rate</h2><div className="muted small" style={{marginTop:4}}>Log daily readings and follow your trend in bpm.</div></div>
+      <Button size="sm" variant="tinted" trailingIcon="chevronRight" onClick={()=>nav('/resting-heart-rate')}>Open</Button>
+    </div>
     <div className="card">
       <h2>{t('Activity (last 12 months)')}</h2>
       <Heatmap

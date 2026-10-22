@@ -1,0 +1,36 @@
+// One manually recorded resting value per local calendar day. No unit conversion.
+export function validHeartRateDate(date, today) {
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>today)return false
+  const parsed=new Date(`${date}T12:00:00`)
+  return !Number.isNaN(+parsed)&&`${parsed.getFullYear()}-${String(parsed.getMonth()+1).padStart(2,'0')}-${String(parsed.getDate()).padStart(2,'0')}`===date
+}
+export function heartRateEntries(entries=[]) {
+  const byDay=new Map()
+  for(const e of Array.isArray(entries)?entries:[]) {
+    if(!e||!validHeartRateDate(e.d,'9999-12-31')||!Number.isFinite(e.bpm)||e.bpm<1||e.bpm>300)continue
+    const old=byDay.get(e.d)
+    if(!old||(Number(e.t)||0)>(Number(old.t)||0))byDay.set(e.d,e)
+  }
+  return [...byDay.values()].sort((a,b)=>a.d.localeCompare(b.d))
+}
+export function saveHeartRate(state,{date,bpm,note='',editing=false},today,now=Date.now()) {
+  if(!validHeartRateDate(date,today))throw Error('Choose a valid date on or before today.')
+  if(bpm===''||bpm==null||!Number.isFinite(Number(bpm))||Number(bpm)<1||Number(bpm)>300)throw Error('Enter a number from 1 to 300 bpm.')
+  if(typeof note!=='string'||note.length>500)throw Error('Notes must be 500 characters or fewer.')
+  const all=Array.isArray(state.restingHeartRate)?state.restingHeartRate:[]
+  if(!editing&&all.some(e=>e?.d===date))throw Error('There is already a reading for this date. Edit it in History.')
+  const entry={d:date,bpm:Number(bpm),note:note.trim(),t:Math.max(now,(Number(all.find(e=>e?.d===date)?.t)||0)+1)}
+  state.restingHeartRate=[...all.filter(e=>e?.d!==date),entry].sort((a,b)=>a.d.localeCompare(b.d))
+  return entry
+}
+export function heartRateSummary(entries,today) {
+  const all=heartRateEntries(entries).filter(e=>e.d<=today)
+  const start=new Date(`${today}T12:00:00`);start.setDate(start.getDate()-6)
+  const cutoff=`${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}-${String(start.getDate()).padStart(2,'0')}`
+  const week=all.filter(e=>e.d>=cutoff)
+  return {latest:all.at(-1)||null,weekCount:week.length,weekAverage:week.length?Math.round(week.reduce((sum,e)=>sum+e.bpm,0)/week.length*10)/10:null}
+}
+export function heartRatePoints(entries,days,today) {
+  const start=new Date(`${today}T12:00:00`);start.setDate(start.getDate()-(days||1)+1)
+  return heartRateEntries(entries).filter(e=>e.d<=today&&(!days||new Date(`${e.d}T12:00:00`)>=start)).map(e=>({d:e.d,t:+new Date(`${e.d}T12:00:00`),y:e.bpm,note:e.note||undefined}))
+}
