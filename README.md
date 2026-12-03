@@ -25,3 +25,14 @@ The owner-private Site accepts missing resting-heart-rate dates at `POST /api/re
 `GET /api/workout-history` returns the existing profile's logged workout dates, exercise names, duration and sets, and the weight unit. Queries support inclusive `from` / `to` (YYYY-MM-DD), `exercise` (name or ID), `limit` (1–25, default 10), and `offset` (use returned `nextOffset`). Output intentionally excludes other profile fields, including notes, media, bodyweight, and heart-rate readings. It makes no database writes and is not cached. Use a bounded time range and check `detailsTruncated` for unusually large workouts.
 
 Access requires the owner-private Sites boundary and a separate bearer key. Configure `WORKOUT_READ_GRANT` with the existing profile's `uid` and the SHA-256 digest (`sha256`) of the read key, optionally `expires` as Unix milliseconds. The key is scoped to this route and is different from the import key. Remove the grant and republish to revoke read access; this does not affect heart-rate sync.
+
+
+## One-off workout scheduling
+
+The Site's ChatGPT tool `schedule_one_off_workout` saves a routine from catalogue
+IDs with prescribed sets, reps (or duration), optional load and rest, and pins it
+to one local calendar date. The pin appears in the normal Home schedule and
+leaves recurring weekdays, training rotation and other dates unchanged. The app
+treats the pin as that day's workout instead of combining it with the usual
+workout. An occupied date is never replaced unless `replaceDate` is explicitly
+true. `dryRun` checks the same validation and conflicts without saving anything.
