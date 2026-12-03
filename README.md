@@ -36,3 +36,10 @@ leaves recurring weekdays, training rotation and other dates unchanged. The app
 treats the pin as that day's workout instead of combining it with the usual
 workout. An occupied date is never replaced unless `replaceDate` is explicitly
 true. `dryRun` checks the same validation and conflicts without saving anything.
+
+Owner-only service callers can use `POST /api/workout-schedule` with the same
+JSON arguments and response flags. This requires both Sites service access and
+a separate scheduling bearer key. Store only the SHA-256 digest of that key as
+`WORKOUT_SCHEDULE_DIGEST`; the existing `WORKOUT_READ_GRANT` supplies only the
+owner profile ID to this route, not schedule authorization. Remove the schedule
+digest and republish to revoke the fallback without affecting read access.
