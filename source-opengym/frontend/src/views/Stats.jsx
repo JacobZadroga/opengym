@@ -8,6 +8,7 @@ import { speedUnitOf, speedLabel, toSpeed } from '../lib/speed.js'
 import { t, exerciseNameFor, exerciseNameClass, getLang } from '../lib/i18n.js'
 import { bwSheet, goalSheet, calendarSheet, dayOverrideSheet, workoutDetailSheet, exerciseHistorySheet, WorkoutRow, bwDeltaColor, weighInsSheet } from '../sheets.jsx'
 import LineChart from '../components/LineChart.jsx'
+import RestingHeartRateChart from '../components/RestingHeartRateChart.jsx'
 import Heatmap from '../components/Heatmap.jsx'
 import Icon from '../components/Icon.jsx'
 import BodyMap, { BodyMapLegend } from '../components/BodyMap.jsx'
@@ -644,10 +645,9 @@ export default function Stats() {
 
     </div>
 
-    <div className="card row between" style={{gap:12,marginBottom:16}}>
-      <div><h2 style={{margin:0}}>Resting heart rate</h2><div className="muted small" style={{marginTop:4}}>Log daily readings and follow your trend in bpm.</div></div>
-      <Button size="sm" variant="tinted" trailingIcon="chevronRight" onClick={()=>nav('/resting-heart-rate')}>Open</Button>
-    </div>
+    <RestingHeartRateChart entries={S.restingHeartRate} action={
+      <Button size="sm" variant="tinted" trailingIcon="chevronRight" onClick={() => nav('/resting-heart-rate')}>Log &amp; history</Button>
+    } />
     <div className="card">
       <h2>{t('Activity (last 12 months)')}</h2>
       <Heatmap
