@@ -34,3 +34,20 @@ export function heartRatePoints(entries,days,today) {
   const start=new Date(`${today}T12:00:00`);start.setDate(start.getDate()-(days||1)+1)
   return heartRateEntries(entries).filter(e=>e.d<=today&&(!days||new Date(`${e.d}T12:00:00`)>=start)).map(e=>({d:e.d,t:+new Date(`${e.d}T12:00:00`),y:e.bpm,note:e.note||undefined}))
 }
+
+// Estimate net change over the observed span using a least-squares fit.
+// UTC calendar-day offsets give each day equal weight across DST changes.
+export function heartRateTrend(points) {
+  if(points.length<3)return {direction:'insufficient',change:null}
+  const offsets=points.map(({d})=>Date.parse(d)/86400000)
+  const span=offsets.at(-1)-offsets[0]
+  if(span<2)return {direction:'insufficient',change:null}
+  const xs=offsets.map(day=>day-offsets[0])
+  const count=points.length
+  const avgX=xs.reduce((sum,x)=>sum+x,0)/count
+  const avgY=points.reduce((sum,p)=>sum+p.y,0)/count
+  const variance=xs.reduce((sum,x)=>sum+(x-avgX)**2,0)
+  const covariance=xs.reduce((sum,x,i)=>sum+(x-avgX)*(points[i].y-avgY),0)
+  const change=Math.round(covariance/variance*span*10)/10
+  return {direction:change>=2?'up':change<=-2?'down':'steady',change}
+}
