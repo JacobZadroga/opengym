@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {heartRateEntries,heartRatePoints,heartRateSummary,saveHeartRate} from './resting-heart-rate.js'
+import {heartRateEntries,heartRatePoints,heartRateSummary,heartRateTrend,saveHeartRate} from './resting-heart-rate.js'
 import {mergeStates,stampChange,resetIdsOf,sinceReset,highestStamp} from './sync-merge.js'
 import {stampPut,highestStamp as serverHighestStamp} from '../../../api/sync-stamps.js'
 const today='2026-10-21', clone=x=>JSON.parse(JSON.stringify(x))
@@ -13,4 +13,17 @@ describe('resting heart rate',()=>{
  it('stamps deletes so stale devices cannot resurrect removed readings',()=>{const before=base();before.restingHeartRate=[reading(today,60,20)];const after=clone(before);after.restingHeartRate=[];after._ts=stampChange(before,after,30);expect(after.deleted.restingHeartRate[today]).toBe(30);expect(mergeStates(before,after).restingHeartRate).toEqual([])})
  it('uses logical edit clocks and keeps client/server stamp rules in agreement',()=>{const before=base();before.restingHeartRate=[reading(today,60,1000)];const after=clone(before);saveHeartRate(after,{date:today,bpm:61,editing:true},today,20);after._ts=stampChange(before,after,20);expect(after.restingHeartRate[0].t).toBeGreaterThan(1000);expect(highestStamp(after)).toBe(serverHighestStamp(after));const sent=clone(after);stampPut(before,sent,{stamped:true,overRead:true});expect(sent.restingHeartRate).toEqual(after.restingHeartRate)})
  it('honors profile resets and preserves new readings after the reset',()=>{const s=base();s.restingHeartRate=[reading(today,60,20)];const ids=resetIdsOf(s);expect(ids.restingHeartRate).toHaveLength(1);expect(sinceReset(s,30,ids).restingHeartRate).toEqual([]);const later=clone(s);later.restingHeartRate.push(reading('2026-10-20',62,40));expect(sinceReset(later,30,ids).restingHeartRate).toEqual([reading('2026-10-20',62,40)])})
+})
+
+describe('dated resting heart rate trend',()=>{
+  const points=(delta)=>[{d:'2026-10-01',y:60},{d:'2026-10-08',y:60+delta/2},{d:'2026-10-15',y:60+delta}]
+  it.each([[1.96,'steady'],[-1.96,'steady'],[2,'up'],[-2,'down'],[2.04,'up'],[-2.04,'down']])('classifies raw changes of %s bpm as %s',(delta,direction)=>{
+    expect(heartRateTrend(points(delta),28).direction).toBe(direction)
+  })
+  it('distinguishes sparse samples from short coverage, without a span gate for all time',()=>{
+    const dated=points(3)
+    expect(heartRateTrend([...dated.slice(0,2),dated[0]],30).direction).toBe('insufficient')
+    expect(heartRateTrend(dated,30)).toEqual({direction:'limited',change:null,span:14})
+    expect(heartRateTrend(dated,0).direction).toBe('up')
+  })
 })
