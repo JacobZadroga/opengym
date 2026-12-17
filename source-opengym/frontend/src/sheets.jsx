@@ -1333,7 +1333,7 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions }) {
     : []
 
   const suggestions = freestyleSuggestions && !narrowed && !byMuscle
-    ? suggestFreestyleExercises(sessionHistory(st).workouts, all, eqFiltered, st.active?.entries, st.active?.d)
+    ? suggestFreestyleExercises(sessionHistory(st).workouts, all, eqFiltered, st.active?.entries, st.active?.d, undefined, st.active?.id)
     : []
   const pickRow = e => <div key={e.id} className="item" {...tappable(() => onPick(e))}>
         <Thumb ex={e} /><div className="grow"><div className={`tt ${exerciseNameClass(e)}`}>{isFav(st, e.id) && <Icon name="starFill" className="fav-star" />}{exerciseNameFor(e)}</div><div className="ss capitalize">{t(MUSCLE_NAME[e.tg] || e.tg || e.bp)} · {t(e.eq)}</div></div>

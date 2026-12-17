@@ -28,3 +28,21 @@ it('shows trend direction for 7, 30 and 90 day windows',()=>{
  pick('7 days');expect(trend()).toContain('Holding steady')
  pick('90 days');expect(trend()).toContain('Trending down')
 })
+it('shows limited coverage rather than a confident trend for a cluster of readings',()=>{
+ const day=offset=>{const date=new Date(`${todayISO()}T12:00:00`);date.setDate(date.getDate()-offset);return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
+ act(()=>useStore.getState().update(s=>{s.restingHeartRate=[{d:day(4),bpm:55},{d:day(2),bpm:60},{d:day(0),bpm:65}]}))
+ expect(host.querySelector('[aria-live="polite"]').textContent).toContain('Limited coverage')
+ act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='7 days').click())
+ expect(host.querySelector('[aria-live="polite"]').textContent).toContain('Trending up')
+})
+
+it('labels three consecutive readings limited in 7-, 30-, and 90-day windows, but not All time',()=>{
+ const today=todayISO()
+ const day=offset=>{const date=new Date(`${today}T12:00:00`);date.setDate(date.getDate()-offset);return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
+ act(()=>useStore.getState().update(s=>{s.restingHeartRate=[{d:day(2),bpm:55},{d:day(1),bpm:60},{d:today,bpm:65}]}))
+ for(const range of ['7 days','30 days','90 days','All time']){
+  act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===range).click())
+  expect(host.querySelector('[aria-live="polite"]').textContent).toContain(range==='All time'?'Trending up':'Limited coverage')
+  expect(host.querySelector('[role="img"]').getAttribute('aria-label')).toContain('3 readings')
+ }
+})

@@ -37,17 +37,20 @@ export function heartRatePoints(entries,days,today) {
 
 // Estimate net change over the observed span using a least-squares fit.
 // UTC calendar-day offsets give each day equal weight across DST changes.
-export function heartRateTrend(points) {
+export function heartRateTrend(points,days=0) {
+  points=[...new Map(points.map(p=>[p.d,p])).values()].sort((a,b)=>a.d.localeCompare(b.d))
   if(points.length<3)return {direction:'insufficient',change:null}
   const offsets=points.map(({d})=>Date.parse(d)/86400000)
   const span=offsets.at(-1)-offsets[0]
-  if(span<2)return {direction:'insufficient',change:null}
+  if(days>0&&span<days/2)return {direction:'limited',change:null,span}
   const xs=offsets.map(day=>day-offsets[0])
   const count=points.length
   const avgX=xs.reduce((sum,x)=>sum+x,0)/count
   const avgY=points.reduce((sum,p)=>sum+p.y,0)/count
   const variance=xs.reduce((sum,x)=>sum+(x-avgX)**2,0)
   const covariance=xs.reduce((sum,x,i)=>sum+(x-avgX)*(points[i].y-avgY),0)
-  const change=Math.round(covariance/variance*span*10)/10
-  return {direction:change>=2?'up':change<=-2?'down':'steady',change}
+  const rawChange=covariance/variance*span
+  // Allow for floating-point noise at exactly ±2, not rounded display values.
+  const threshold=2-1e-12
+  return {direction:rawChange>=threshold?'up':rawChange<=-threshold?'down':'steady',change:rawChange}
 }
