@@ -1,5 +1,5 @@
 import { allExercises } from './exercises.js'
-import { exAvailable } from './equipment.js'
+import { exAvailable, activeProfile, profileEquipment, eqAvailable } from './equipment.js'
 import { buildMuscleHistory, muscleIntelligence, muscleCredits } from './muscle-intelligence.js'
 import { buildPlannedEntry } from './session-start.js'
 import { buildSets, defaultConfig, modeOf, effectiveRoutines, entryExcluded, entryRoutineId } from './history.js'
@@ -61,6 +61,26 @@ export function editSmartRow(row, patch, S) {
   return { ...row, target, planned: target, plan: { kind: 'off' }, sets }
 }
 
+// Snapshot the actual preview filter: later global settings or a profile edit do not
+// change a running Smart Workout. null is explicitly unrestricted; [] permits bodyweight.
+export function smartSessionConstraints(state, prefs) {
+  const profile = activeProfile(state)
+  return {
+    equipment: profile ? [...profileEquipment(profile)] : null,
+    excludedExercises: [...new Set((Array.isArray(prefs?.excludedExercises) ? prefs.excludedExercises : []).filter(id => typeof id === 'string'))],
+  }
+}
+
+export function smartLiveFilters(state, catalogue = allExercises(state)) {
+  const constraints = state.active?.smartConstraints
+  return {
+    excludedExercises: Array.isArray(constraints?.excludedExercises) ? constraints.excludedExercises : [],
+    available: catalogue.filter(ex => Array.isArray(constraints?.equipment)
+      ? eqAvailable(constraints.equipment, ex)
+      : constraints?.equipment === null ? true : exAvailable(state, ex)),
+  }
+}
+
 export function prepareSmartContext(S, date = todayISO(), prefs = {}) {
   prefs = { ...smartDefaults, ...prefs }
   const catalogue = allExercises(S)
@@ -71,7 +91,8 @@ export function prepareSmartContext(S, date = todayISO(), prefs = {}) {
   const stats = muscleIntelligence(history, { excludedMuscles: S.muscleExcluded, unit: S.unit })
   const planned = new Set(effectiveRoutines(S, date).flatMap(r => r.ex.map(e => e.id)))
   const blocked = new Set(S.muscleExcluded || [])
-  const excluded = new Set(prefs.excludedExercises)
+  const constraints = smartSessionConstraints(state, prefs)
+  const excluded = new Set(constraints.excludedExercises)
   const favorites = new Set(S.favEx || [])
   const candidates = catalogue.flatMap(ex => {
     if (!exAvailable(state, ex) || excluded.has(ex.id)) return []
@@ -88,7 +109,7 @@ export function prepareSmartContext(S, date = todayISO(), prefs = {}) {
     return [{ ex, credits, primary, base: base + goalBoost + variety + (past ? Math.min(8, past.sessions * 2) : 0) +
       (favorites.has(ex.id) ? 5 : 0) - (planned.has(ex.id) ? 4 : 0) }]
   })
-  return { state, prefs, history, stats, candidates }
+  return { state, prefs, history, stats, candidates, constraints }
 }
 
 const match = (candidate, focus, prefs) => {

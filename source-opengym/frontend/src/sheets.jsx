@@ -45,6 +45,7 @@ import { speedUnitOf, toSpeed, fromSpeed } from './lib/speed.js'
 import { buildCompletedWorkout, sessionEnd } from './lib/finish-workout.js'
 import { refillAfter } from './lib/rotation.js'
 import { isWarmupRow, hasCompletedWork } from './lib/workout-model.js'
+import { smartLiveFilters } from './lib/workout-generator.js'
 import { detectPlateau, rankLiveExercises } from './lib/intelligent-live.js'
 import { buildMuscleHistory } from './lib/muscle-intelligence.js'
 import { saveSessionAsRoutine } from './lib/session-routines.js'
@@ -1348,7 +1349,7 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions, smar
     const catalogue = allExercises(st)
     return rankLiveExercises({
       workouts: sessionHistory(st).workouts, catalogue,
-      available: catalogue.filter(e => exAvailable(st, e)), activeWorkout: st.active, date: st.active.d,
+      ...smartLiveFilters(st, catalogue), activeWorkout: st.active, date: st.active.d,
       secondaryCredit: st.muscleSecondaryCredit, excludedMuscles: st.muscleExcluded, unit: st.unit,
       focus: st.active.smartMuscles ?? st.active.smartFocus, goal: st.active.smartGoal, source: smartSwap ? likeEx : null,
       swapContext: smartSwap && Number.isInteger(swapIndex) ? {
@@ -2817,7 +2818,7 @@ export function startFlow(routineIds) {
   bwSheet({ required: true, onDone: bw => beginWorkout(routineIds, bw) })
 }
 // Begin the previewed workout without changing a scheduled or saved routine.
-export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBudgetSec, smartGoal) {
+export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBudgetSec, smartGoal, smartConstraints) {
   if (S().active || !rows.length) return
   const entries = rows.map(({ id, target, plan, sets, planned }) => ({ id, target, plan, sets, planned }))
   const begin = bw => {
@@ -2825,7 +2826,8 @@ export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBud
     update(s => {
       if (s.active) return
       s.active = {
-        id: uid(), d: todayISO(), start: Date.now(), name, smartFocus, ...(smartMuscles ? { smartMuscles } : {}), smartBudgetSec, smartGoal, routineIds: [],
+        id: uid(), d: todayISO(), start: Date.now(), name, smartFocus, ...(smartMuscles ? { smartMuscles } : {}), smartBudgetSec, smartGoal,
+        ...(smartConstraints ? { smartConstraints } : {}), routineIds: [],
         bw: bw || null, cur: 0, entries, workoutView: s.workoutView || 'cards',
       }
       started = true

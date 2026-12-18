@@ -120,6 +120,8 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
     routineIds,
     routineId: routineIds[0] ?? null,
     name: active.name,
+    ...(['full', 'upper', 'lower', 'push', 'pull', 'legs', 'custom'].includes(active.smartFocus)
+      ? { smartFocus: active.smartFocus } : {}),
     bw: active.bw,
     entries,
     prs,
