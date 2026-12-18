@@ -512,7 +512,7 @@ export default function Settings({ page = null, find = null, via = null }) {
       </Section>
       <Section title={t('Training estimates')} footer={t('Secondary credit changes estimates, not your logged sets.')}>
         <SelectRow icon="chart" iconTint="var(--teal)" title={t('Secondary muscle credit')}
-          value={[0, .25, .4, .5, .75].includes(S.muscleSecondaryCredit) ? String(S.muscleSecondaryCredit) : 'custom'}
+          value={[0, .25, .4, .5, .75].includes(S.muscleSecondaryCredit ?? .4) ? String(S.muscleSecondaryCredit ?? .4) : 'custom'}
           onChange={v => update(s => { s.muscleSecondaryCredit = v === 'custom' ? .6 : Number(v) })}
           options={[
             { value: '0', label: t('Primary muscles only') },
