@@ -1,0 +1,180 @@
+import { todayISO } from './format.js'
+import { EXIDX } from './exercises.js'
+import { MUSCLES, muscleCredits } from './muscles.js'
+import { fatigueOf } from './recovery.js'
+import { dropsOf, hasCompletedWork, isSideSet, isWarmupRow } from './workout-model.js'
+
+export { muscleCredits }
+export const DEFAULT_SECONDARY_CREDIT = 0.4
+export const MUSCLE_PRIORITY_WEIGHTS = Object.freeze({ deficit: .35, recency: .25, recovery: .2, balance: .1, variety: .1 })
+const DAY = 86400000
+const dayOf = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? Date.parse(value + 'T00:00:00Z') / DAY : NaN
+const dateOf = day => new Date(day * DAY).toISOString().slice(0, 10)
+const clamp = value => Math.max(0, Math.min(1, value))
+const list = value => Array.isArray(value) ? value : []
+const validDate = value => Number.isFinite(dayOf(value)) && dateOf(dayOf(value)) === value
+const byMuscle = fn => Object.fromEntries(MUSCLES.map(slug => [slug, fn(slug)]))
+const median = values => {
+  const ordered = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(ordered.length / 2)
+  return ordered.length % 2 ? ordered[mid] : (ordered[mid - 1] + ordered[mid]) / 2
+}
+
+export function completedWorkingSets(entry) {
+  return list(entry?.sets).filter(set => !isWarmupRow(set) && (isSideSet(set)
+    ? set.sides.L.done === true && set.sides.R.done === true
+    : hasCompletedWork(set)))
+}
+
+// Match recovery's treatment of drops as extra bouts, and a rest-pause row as one set.
+// When each side has drops, a paired drop is still just one unilateral bout.
+const workingBouts = set => 1 + (isSideSet(set)
+  ? Math.min(dropsOf(set.sides.L).length, dropsOf(set.sides.R).length)
+  : dropsOf(set).length)
+const emptyCounts = () => ({ direct: 0, secondary: 0, secondarySets: 0, effective: 0 })
+function addCounts(target, counts) {
+  for (const key of Object.keys(emptyCounts())) target[key] += counts[key]
+}
+
+/** Build a single history index. Active work affects volume, never familiarity. */
+export function buildMuscleHistory({ workouts, catalogue, activeWorkout, date = todayISO(), secondaryCredit = DEFAULT_SECONDARY_CREDIT } = {}) {
+  if (!validDate(date)) date = todayISO()
+  secondaryCredit = Number.isFinite(secondaryCredit) ? clamp(secondaryCredit) : DEFAULT_SECONDARY_CREDIT
+  const index = catalogue instanceof Map ? catalogue : new Map((Array.isArray(catalogue)
+    ? catalogue : Object.values(catalogue || {})).filter(ex => ex?.id != null).map(ex => [ex.id, ex]))
+  const records = [], exerciseHistory = new Map(), recoveryWorkouts = []
+  const historical = list(workouts).filter(w => w && (activeWorkout?.id == null || w.id !== activeWorkout.id))
+  const seen = new Set()
+  const ingest = (workout, active, sessionKey) => {
+    const d = workout?.d || (active ? date : null)
+    if (!validDate(d) || d > date) return
+    const dateDay = dayOf(d)
+    const recoveryEntries = []
+    for (const entry of list(workout.entries)) {
+      if (entry?.id == null) continue
+      const sets = completedWorkingSets(entry)
+      if (!sets.length) continue
+      const exercise = index.get(entry.id) || EXIDX[entry.id] || entry.muscleSnapshot || entry
+      const credits = muscleCredits(exercise, secondaryCredit)
+      const work = sets.reduce((count, set) => count + workingBouts(set), 0)
+      const contributions = Object.fromEntries(Object.entries(credits).map(([slug, c]) => [slug, {
+        direct: work * c.primary, secondary: work * c.secondary, secondarySets: c.primary === 0 ? work : 0,
+        effective: work * (c.primary + c.secondary),
+      }]))
+      const record = { date: d, day: dateDay, workoutId: workout.id ?? null, sessionKey, exerciseId: entry.id, exercise, entry, sets, workingSets: work, active, contributions }
+      records.push(record)
+      recoveryEntries.push({ ...entry, sets, intelligenceCredits: credits })
+      if (active) continue
+      const stat = exerciseHistory.get(entry.id) || { lastDate: null, workingSets: 0, records: [], _sessions: new Set() }
+      if (!stat.lastDate || d > stat.lastDate) stat.lastDate = d
+      stat.workingSets += work
+      stat.records.push(record)
+      stat._sessions.add(sessionKey)
+      exerciseHistory.set(entry.id, stat)
+    }
+    if (recoveryEntries.length) recoveryWorkouts.push({ ...workout, d, entries: recoveryEntries })
+  }
+  historical.forEach((w, i) => {
+    if (w.id != null) {
+      if (seen.has(w.id)) return
+      seen.add(w.id)
+    }
+    ingest(w, false, 'history:' + (w.id == null ? 'legacy:' + i : 'id:' + w.id))
+  })
+  if (activeWorkout) ingest(activeWorkout, true, 'active')
+  for (const stat of exerciseHistory.values()) {
+    stat.sessions = stat._sessions.size
+    delete stat._sessions
+    stat.records.sort((a, b) => b.day - a.day)
+  }
+  return { date, secondaryCredit, records, exerciseHistory, recoveryWorkouts }
+}
+
+export function summarizeMuscles(history, { days = 14, startDate, endDate, excludeActive = false } = {}) {
+  const end = Math.min(dayOf(history.date), validDate(endDate) ? dayOf(endDate) : Infinity)
+  const from = validDate(startDate) ? dayOf(startDate) : end - Math.max(1, Math.floor(Number(days) || 14)) + 1
+  const stats = byMuscle(() => ({ ...emptyCounts(), sessions: 0, lastDate: null, daysSince: null, exercises: {} }))
+  const sessions = byMuscle(() => new Set())
+  const exerciseMaps = byMuscle(() => new Map())
+  for (const record of history.records) {
+    if ((excludeActive && record.active) || record.day > end) continue
+    for (const [slug, counts] of Object.entries(record.contributions)) {
+      const stat = stats[slug]
+      if (counts.effective > 0 && (!stat.lastDate || record.date > stat.lastDate)) stat.lastDate = record.date
+      if (record.day < from || (counts.effective <= 0 && counts.secondarySets === 0)) continue
+      addCounts(stat, counts)
+      if (counts.effective > 0) sessions[slug].add(record.sessionKey)
+      const breakdown = exerciseMaps[slug].get(record.exerciseId) || { ...emptyCounts(), exercise: record.exercise, exerciseId: record.exerciseId, records: [] }
+      addCounts(breakdown, counts)
+      breakdown.records.push(record)
+      exerciseMaps[slug].set(record.exerciseId, breakdown)
+    }
+  }
+  for (const slug of MUSCLES) {
+    const stat = stats[slug]
+    stat.sessions = sessions[slug].size
+    stat.daysSince = stat.lastDate == null ? null : end - dayOf(stat.lastDate)
+    stat.exercises = Object.fromEntries(exerciseMaps[slug])
+  }
+  return stats
+}
+
+/** Eight full 7-day buckets before the analysis window; ignore entirely inactive weeks. */
+export function muscleBaselines(history, comparisonDays = 14, endDate = history.date) {
+  const days = Math.max(1, Math.floor(Number(comparisonDays) || 14))
+  const cutoff = dayOf(endDate) - days
+  const weeks = Array.from({ length: 8 }, () => ({ active: false, volume: byMuscle(() => 0) }))
+  const muscleDays = byMuscle(() => new Set())
+  for (const record of history.records) {
+    const n = Math.floor((cutoff - record.day) / 7)
+    if (record.active || n < 0 || n >= weeks.length) continue
+    weeks[n].active = true
+    for (const [slug, counts] of Object.entries(record.contributions)) {
+      weeks[n].volume[slug] += counts.effective
+      if (counts.effective > 0) muscleDays[slug].add(record.day)
+    }
+  }
+  const active = weeks.filter(w => w.active)
+  return byMuscle(slug => {
+    const dates = [...muscleDays[slug]].sort((a, b) => a - b)
+    const gaps = dates.slice(1).map((d, i) => d - dates[i])
+    const volumes = active.map(w => w.volume[slug])
+    const enough = active.length >= 3 && dates.length >= 3
+    // Include zeros within otherwise active weeks; long layoffs alone do not erase habit.
+    const weekly = enough ? median(volumes) : null
+    return { expected: weekly > 0 ? weekly * days / 7 : null, activeWeeks: active.length, recordedDays: dates.length, typicalGap: gaps.length >= 2 ? median(gaps) : null }
+  })
+}
+
+export function muscleIntelligence(history, { excludedMuscles, now, unit, bodyweightKg } = {}) {
+  const recent = summarizeMuscles(history)
+  const baseline = muscleBaselines(history)
+  const long = summarizeMuscles(history, { days: 90, excludeActive: true })
+  const excluded = new Set(list(excludedMuscles))
+  const clock = Number.isFinite(now) ? now : Date.parse(history.date + 'T23:59:59')
+  const fatigue = fatigueOf(history.recoveryWorkouts, clock, {
+    unit, bodyweightKg, muscleWeightsFor: (_ex, entry) => Object.fromEntries(
+      Object.entries(entry.intelligenceCredits || {}).map(([slug, c]) => [slug, c.primary + c.secondary])),
+  })
+  return byMuscle(slug => {
+    const stat = recent[slug], typical = baseline[slug]
+    const relative = typical.expected == null ? null : stat.effective / typical.expected
+    const known = long[slug].lastDate != null
+    const gap = Math.max(2, typical.typicalGap ?? 7)
+    const components = {
+      deficit: relative == null ? .5 : clamp(1 - relative),
+      recency: stat.daysSince == null ? .4 : clamp(stat.daysSince / (gap * 2)),
+      recovery: known ? 1 - (fatigue[slug] || 0) : .5,
+      balance: relative == null ? .5 : clamp(.5 + (1 - relative) / 3),
+      variety: known ? clamp(.5 + (Object.keys(long[slug].exercises).length - Object.keys(stat.exercises).length) * .075) : .5,
+    }
+    const isExcluded = excluded.has(slug)
+    const priority = isExcluded ? 0 : Math.round(100 * clamp(Object.entries(MUSCLE_PRIORITY_WEIGHTS).reduce((sum, [k, weight]) => sum + weight * components[k], 0)))
+    const neglected = !isExcluded && relative != null && relative < .6 && (stat.daysSince ?? 0) >= Math.max(5, gap * 1.4)
+    const num = n => Number(n.toFixed(1))
+    const explanation = isExcluded ? 'Excluded from recommendations.' :
+      `${num(stat.effective)} effective sets in the last 14 days${relative == null ? '' : `, compared with your usual ${num(typical.expected)}`}.` +
+      (stat.daysSince == null ? ' No completed training recorded.' : stat.daysSince === 0 ? ' Last trained today.' : ` Last trained ${stat.daysSince} day${stat.daysSince === 1 ? '' : 's'} ago.`)
+    return { ...stat, baseline: typical.expected, baselineDetails: typical, relative, fatigue: fatigue[slug] ?? 0, priority, components, neglected, excluded: isExcluded, explanation }
+  })
+}

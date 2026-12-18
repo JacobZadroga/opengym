@@ -510,6 +510,22 @@ export default function Settings({ page = null, find = null, via = null }) {
             onChange={v => update(s => { s.gifSize = v })} />
         </Row>
       </Section>
+      <Section title={t('Training estimates')} footer={t('Secondary credit changes estimates, not your logged sets.')}>
+        <SelectRow icon="chart" iconTint="var(--teal)" title={t('Secondary muscle credit')}
+          value={[0, .25, .4, .5, .75].includes(S.muscleSecondaryCredit) ? String(S.muscleSecondaryCredit) : 'custom'}
+          onChange={v => update(s => { s.muscleSecondaryCredit = v === 'custom' ? .6 : Number(v) })}
+          options={[
+            { value: '0', label: t('Primary muscles only') },
+            ...[25, 40, 50, 75].map(pct => ({ value: String(pct / 100), label: pct + '%' })),
+            { value: 'custom', label: t('Custom') },
+          ]} />
+        <Row icon="slider" iconTint="var(--teal)" title={t('Set exact secondary credit')}>
+          <input type="number" aria-label={t('Secondary muscle credit percentage')} min="0" max="100" step="1"
+            style={{ width: '5.5rem', minHeight: '44px' }}
+            value={Math.round((S.muscleSecondaryCredit ?? .4) * 100)}
+            onChange={e => { const value = e.currentTarget.valueAsNumber; if (Number.isFinite(value)) update(s => { s.muscleSecondaryCredit = Math.min(100, Math.max(0, value)) / 100 }) }} />
+        </Row>
+      </Section>
       <Section>
         <Row icon="wrench" iconTint="var(--grey)" title={t('Fine-tuning')} subtitle={t('Buttons, timed sets')} accessory="chevron" onClick={() => open('advanced')} />
       </Section>

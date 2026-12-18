@@ -268,7 +268,7 @@ function sessionEffSets(workout, anchors, opts = {}) {
   }
   for (const entry of workout?.entries || []) {
     const ex = exerciseFor(entry)
-    const weights = musclesOf(ex)
+    const weights = opts.muscleWeightsFor ? opts.muscleWeightsFor(ex, entry) : musclesOf(ex)
     for (const set of entry.sets || []) {
       score(set, set, entry, weights)
       // Drop-set drops carry their own load against the same anchor - extra work at

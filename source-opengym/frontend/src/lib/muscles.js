@@ -223,6 +223,27 @@ export function muscleWeightsOf(ex) {
   return out
 }
 
+/** Separate anatomical roles before scaling; legacy snapshots without roles retain their weights. */
+export function muscleCredits(exercise, secondaryCredit = SECONDARY) {
+  const ex = metadataOf(exercise)
+  if (!ex) return {}
+  const credit = Number.isFinite(secondaryCredit) ? Math.max(0, Math.min(1, secondaryCredit)) : SECONDARY
+  const parts = explicitPartsOf(ex)
+  const explicit = explicitGroupsOf(ex)
+  const useParts = parts && [...parts.primary, ...parts.secondary].some(canonicalMuscle)
+  const primary = canonicalUnique(useParts ? parts.primary : explicit || [ex.tg])
+  const secondary = canonicalUnique(useParts ? parts.secondary : explicit ? [] : [ex.mg, ...arrayOf(smOf(ex))])
+  const out = {}
+  for (const slug of primary) if (MUSCLES.includes(slug)) out[slug] = { primary: 1, secondary: 0 }
+  for (const slug of secondary) if (MUSCLES.includes(slug) && !out[slug]) out[slug] = { primary: 0, secondary: credit }
+  if (!Object.keys(out).length) {
+    for (const [slug, weight] of Object.entries(muscleWeightsOf(ex))) {
+      if (MUSCLES.includes(slug) && weight > 0) out[slug] = { primary: weight, secondary: 0 }
+    }
+  }
+  return out
+}
+
 /** Muscles one exercise trains: positive effective stimulus only. */
 export function musclesOf(ex) {
   return Object.fromEntries(Object.entries(muscleWeightsOf(ex)).filter(([, weight]) => weight > 0))
