@@ -1,0 +1,15 @@
+.muscle-development .muscle-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.muscle-development .muscle-controls label { display:grid; gap:4px; min-width:0; color:var(--sub); font-size:.85rem; }
+.muscle-development select,.muscle-development input[type=date],.muscle-values button {
+  width:100%; min-height:44px; min-width:0; color:inherit; font:inherit; font-size:16px; background:transparent;
+  border:var(--hair) solid var(--sep); border-radius:8px; padding:6px 8px;
+}
+.muscle-development summary { min-height:44px; padding-block:12px; cursor:pointer; }
+.muscle-values button { display:flex; gap:8px; align-items:center; justify-content:space-between; margin-block:4px; text-align:left; }
+.muscle-values button[aria-pressed=true] { border-color:var(--acc); }
+.muscle-profile { border-top:var(--hair) solid var(--sep); margin-top:8px; padding-top:10px; }
+.muscle-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.muscle-metrics dd { margin:0; font-weight:600; }
+.muscle-metrics dt { font-size:.85rem; }
+.muscle-attention { list-style:none; padding:0; }
+.muscle-attention li { border-top:var(--hair) solid var(--sep); padding-top:8px; }
