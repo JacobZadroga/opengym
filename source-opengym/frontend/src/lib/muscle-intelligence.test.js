@@ -27,6 +27,12 @@ describe('muscle training history', () => {
     expect(completedWorkingSets({ sets })).toHaveLength(4)
     expect(summarizeMuscles(history([workout(1, date, entry('p', sets))])).chest.direct).toBe(5)
   })
+  it('counts consecutive timed left/right rows as one completed set', () => {
+    const left = { side: 'L', sec: 30, done: true }
+    const right = { side: 'R', sec: 30, done: true }
+    const w = workout(1, date, entry('p', [left, right, left, { ...right, done: false }]))
+    expect(summarizeMuscles(history([w])).chest.direct).toBe(1)
+  })
   it('uses inclusive calendar windows, historical dates and excludes the future', () => {
     const h = history([workout(1, since(7), entry('p', 4)), workout(2, since(6), entry('p', 2)),
       workout(3, date, entry('p', 1)), workout(4, since(-1), entry('p', 10))])

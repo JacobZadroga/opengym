@@ -20,17 +20,33 @@ const median = values => {
   return ordered.length % 2 ? ordered[mid] : (ordered[mid - 1] + ordered[mid]) / 2
 }
 
-export function completedWorkingSets(entry) {
-  return list(entry?.sets).filter(set => !isWarmupRow(set) && (isSideSet(set)
-    ? set.sides.L.done === true && set.sides.R.done === true
-    : hasCompletedWork(set)))
+const finished = set => !isWarmupRow(set) && (isSideSet(set)
+  ? set.sides.L.done === true && set.sides.R.done === true : hasCompletedWork(set))
+
+function workingGroups(entry) {
+  const rows = list(entry?.sets)
+  const groups = []
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i], next = rows[i + 1]
+    // Legacy timed unilateral plans used consecutive L/R rows for each working set.
+    if (row?.side === 'L' && next?.side === 'R' && isWarmupRow(row) === isWarmupRow(next)) {
+      if (finished(row) && finished(next)) groups.push([row, next])
+      i++
+    } else if (finished(row)) groups.push([row])
+  }
+  return groups
 }
 
-// Match recovery's treatment of drops as extra bouts, and a rest-pause row as one set.
-// When each side has drops, a paired drop is still just one unilateral bout.
-const workingBouts = set => 1 + (isSideSet(set)
-  ? Math.min(dropsOf(set.sides.L).length, dropsOf(set.sides.R).length)
-  : dropsOf(set).length)
+export const completedWorkingSets = entry => workingGroups(entry).flat()
+
+// Drop-set drops add work; a rest-pause row already combines its bursts. Pair
+// drops on opposite sides by index rather than awarding two units of work.
+const workingBouts = rows => {
+  const set = rows[0]
+  return 1 + (isSideSet(set)
+    ? Math.min(dropsOf(set.sides.L).length, dropsOf(set.sides.R).length)
+    : Math.min(...rows.map(row => dropsOf(row).length)))
+}
 const emptyCounts = () => ({ direct: 0, secondary: 0, secondarySets: 0, effective: 0 })
 function addCounts(target, counts) {
   for (const key of Object.keys(emptyCounts())) target[key] += counts[key]
@@ -52,18 +68,19 @@ export function buildMuscleHistory({ workouts, catalogue, activeWorkout, date = 
     const recoveryEntries = []
     for (const entry of list(workout.entries)) {
       if (entry?.id == null) continue
-      const sets = completedWorkingSets(entry)
-      if (!sets.length) continue
+      const groups = workingGroups(entry)
+      if (!groups.length) continue
+      const sets = groups.flat()
       const exercise = index.get(entry.id) || EXIDX[entry.id] || entry.muscleSnapshot || entry
       const credits = muscleCredits(exercise, secondaryCredit)
-      const work = sets.reduce((count, set) => count + workingBouts(set), 0)
+      const work = groups.reduce((count, rows) => count + workingBouts(rows), 0)
       const contributions = Object.fromEntries(Object.entries(credits).map(([slug, c]) => [slug, {
         direct: work * c.primary, secondary: work * c.secondary, secondarySets: c.primary === 0 ? work : 0,
         effective: work * (c.primary + c.secondary),
       }]))
       const record = { date: d, day: dateDay, workoutId: workout.id ?? null, sessionKey, exerciseId: entry.id, exercise, entry, sets, workingSets: work, active, contributions }
       records.push(record)
-      recoveryEntries.push({ ...entry, sets, intelligenceCredits: credits })
+      recoveryEntries.push({ ...entry, sets: groups.map(rows => rows[0]), intelligenceCredits: credits })
       if (active) continue
       const stat = exerciseHistory.get(entry.id) || { lastDate: null, workingSets: 0, records: [], _sessions: new Set() }
       if (!stat.lastDate || d > stat.lastDate) stat.lastDate = d
