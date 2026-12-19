@@ -40,3 +40,21 @@ export function estimateWorkoutSeconds(rows = []) {
   }
   return Math.ceil(total)
 }
+
+// The base prescription assumes an uninterrupted gym. Budget separately for
+// finding/loading stations, getting into position between sets, and short delays.
+// These are planning allowances, not timer changes or estimates from log times.
+const STATION_ALLOWANCE_SEC = 60
+const SET_ALLOWANCE_SEC = 30
+const SESSION_BUFFER = 0.15
+
+export function estimateSmartWorkoutSeconds(rows = []) {
+  const planned = estimateWorkoutSeconds(rows)
+  let allowance = 0
+  for (const row of rows) {
+    if (!row.sets?.length) continue
+    allowance += STATION_ALLOWANCE_SEC
+    for (const set of row.sets) allowance += SET_ALLOWANCE_SEC * (set.sides ? 2 : 1)
+  }
+  return Math.ceil((planned + allowance) * (1 + SESSION_BUFFER))
+}

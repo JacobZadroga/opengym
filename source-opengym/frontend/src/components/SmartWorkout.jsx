@@ -10,7 +10,7 @@ import { muscleCredits } from '../lib/muscle-intelligence.js'
 import { isWarmupRow } from '../lib/workout-model.js'
 import { configuredSmartRow, editSmartRow, generateSmartWorkout, prepareSmartContext, smartDefaults, validWorkoutMinutes } from '../lib/workout-generator.js'
 import { REST_MAX } from '../lib/duration.js'
-import { estimateWorkoutSeconds } from '../lib/workout-duration.js'
+import { estimateSmartWorkoutSeconds } from '../lib/workout-duration.js'
 import { t } from '../lib/i18n.js'
 
 const labels = { auto:'Automatic', full:'Full body', upper:'Upper body', lower:'Lower body', push:'Push', pull:'Pull', legs:'Legs', custom:'Custom muscles' }
@@ -79,7 +79,7 @@ export default function SmartWorkout({ onStart }) {
     put(reordered)
   }
   const title = t('Smart {0} workout',t(labels[result?.focus] || labels[prefs.focus]))
-  const seconds = estimateWorkoutSeconds(rows)
+  const seconds = estimateSmartWorkoutSeconds(rows)
   const sets = rows.reduce((n,r)=>n+r.sets.filter(s=>!isWarmupRow(s) && s.side !== 'R').length,0)
   const chosen = new Set(rows.map(r=>r.id))
   const available = (result?.allowed || []).filter(c=>!chosen.has(c.ex.id)).map(c=>c.ex)
@@ -118,6 +118,7 @@ export default function SmartWorkout({ onStart }) {
     {result && <div aria-live="polite" style={{display:'grid',gap:12,marginTop:14}}>
       <h3>{title}</h3>
       <p className="muted">{t('Estimated {0} min · {1} exercises · {2} working sets',Math.ceil(seconds/60),rows.length,sets)}</p>
+      {!!rows.length && <p className="muted small">{t('Estimate includes time for setup, station changes, and short delays.')}</p>}
       {prefs.focus==='auto' && <p>{t(result.focus==='full'?'A balanced workout fits your recent training and available exercises.':'Recent training and available exercises favor this focus.')}</p>}
       {result.incompatibleLocks > 0 && <p role="status">{t('Some locked exercises no longer match your filters and were removed.')}</p>}
       {seconds>result.budget && <p role="status">{t('This plan exceeds your time budget. Adjust sets, unlock or remove exercises, or start it as shown.')}</p>}

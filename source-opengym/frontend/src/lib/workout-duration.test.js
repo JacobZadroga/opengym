@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { estimateWorkoutSeconds } from './workout-duration.js'
+import { estimateSmartWorkoutSeconds, estimateWorkoutSeconds } from './workout-duration.js'
 
 test('uses planned reps, setup and inter-set rest only',()=>{
   const row={setupSeconds:60,target:{restSec:90},sets:[{r:10},{r:10},{r:10}]}
@@ -35,11 +35,23 @@ test('an identical mixed plan times the same logged set by set, in batches, or a
   const stamp=(rows,times)=>rows.map((row,i)=>({...row,start:times[i][0],
     sets:row.sets.map((set,j)=>({...set,done:true,loggedAt:times[i][j],completedAt:times[i][j],updatedAt:times[i][j]+1}))}))
   expect(expected).toBeGreaterThan(500)
-  for(const times of scenarios) expect(estimateWorkoutSeconds(stamp(plan,times))).toBe(expected)
+  for(const times of scenarios) {
+    expect(estimateWorkoutSeconds(stamp(plan,times))).toBe(expected)
+    expect(estimateSmartWorkoutSeconds(stamp(plan,times))).toBe(estimateSmartWorkoutSeconds(plan))
+  }
 })
 
 test('a generator row with no custom rest uses the same global rest fallback as active logging',()=>{
   const row={setupSeconds:0,target:{restSec:0},sets:[{r:10},{r:10}]}
   expect(estimateWorkoutSeconds([{...row,defaultRestSec:0}])).toBe(80)
   expect(estimateWorkoutSeconds([{...row,defaultRestSec:90}])).toBe(170)
+})
+
+test('smart planning makes room for real gym overhead without changing configured rest',()=>{
+  const base={setupSeconds:60,target:{restSec:90},sets:[{r:10},{r:10},{r:10}]}
+  expect(estimateSmartWorkoutSeconds([])).toBe(0)
+  expect(estimateSmartWorkoutSeconds([base])).toBe(587)
+  const longer={...base,target:{restSec:150}}
+  expect(estimateSmartWorkoutSeconds([longer]) - estimateSmartWorkoutSeconds([base])).toBe(138)
+  expect(base.target.restSec).toBe(90)
 })
