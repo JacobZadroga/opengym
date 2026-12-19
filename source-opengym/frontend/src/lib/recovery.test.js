@@ -777,3 +777,14 @@ describe('anchorsByWorkout and resolveSetRir', () => {
       .toBeNull()
   })
 })
+
+it('recomputes secondary fatigue and strength without affecting direct targets', () => {
+  const workouts = [doneWorkoutAt(WEIGHTED.id, NOW - HOUR)]
+  const normal = fatigueOf(workouts, NOW)
+  expect(fatigueOf(workouts, NOW, { secondaryCredit: .4 })).toEqual(normal)
+  const zero = fatigueOf(workouts, NOW, { secondaryCredit: 0 })
+  expect(zero[WEIGHTED_PRIMARY_SLUG]).toBe(normal[WEIGHTED_PRIMARY_SLUG])
+  expect(zero[SECONDARY_SLUG]).toBe(0)
+  expect(fatigueOf(workouts, NOW, { secondaryCredit: .75 })[SECONDARY_SLUG]).toBeGreaterThan(normal[SECONDARY_SLUG])
+  expect(strengthOf(workouts, NOW, { secondaryCredit: 0 })[SECONDARY_SLUG]).toBe(STRENGTH_FLOOR)
+})

@@ -11,7 +11,7 @@ import LineChart from '../components/LineChart.jsx'
 import Heatmap from '../components/Heatmap.jsx'
 import Icon from '../components/Icon.jsx'
 import BodyMap, { BodyMapLegend } from '../components/BodyMap.jsx'
-import { loadOfWeeklyPlan, loadOfWorkouts, muscleBalanceWindow, rankOf, MUSCLES, MUSCLE_NAME, musclesOf } from '../lib/muscles.js'
+import { loadOfWeeklyPlan, loadOfWorkouts, muscleBalanceWindow, rankOf, MUSCLES, MUSCLE_NAME, effectiveMuscleWeights } from '../lib/muscles.js'
 import { fatigueOf, strengthOf, STRENGTH_FLOOR, LB_TO_KG } from '../lib/recovery.js'
 import { strengthExerciseRowsForMuscle } from '../lib/strength-exercises.js'
 import { fatigueStateOf } from '../lib/recovery-view.js'
@@ -40,7 +40,7 @@ const rangeStart = days => (days ? Date.now() - days * 86400000 : 0)
 
 // Which muscles the training in a window actually hit — and, the point of the card,
 // which ones it keeps missing. Shading is relative within the window (lib/muscles.js).
-function latestMuscleTraining(workouts) {
+function latestMuscleTraining(workouts, secondaryCredit) {
   const latest = {}
   for (const workout of workouts || []) {
     const timestamp = workoutAt(workout)
@@ -48,7 +48,7 @@ function latestMuscleTraining(workouts) {
     for (const entry of workout.entries || []) {
       if (!(entry.sets || []).some(set => set?.done === true && !isWarmupRow(set))) continue
       const exercise = EXIDX[entry.id] || entry.exercise || entry
-      for (const slug of Object.keys(musclesOf(exercise))) {
+      for (const slug of Object.keys(effectiveMuscleWeights(exercise, secondaryCredit))) {
         if (latest[slug] == null || timestamp > latest[slug]) latest[slug] = timestamp
       }
     }
@@ -133,10 +133,10 @@ function MuscleBalance({ S }) {
   const lang = getLang()
   const workouts = S.workouts
   const bodyweightKg = useMemo(() => profileBodyweightKg(S), [S.bodyweight, S.unit])
-  const fatigue = useMemo(() => fatigueOf(workouts, now, { bodyweightKg, unit: S.unit }), [workouts, now, bodyweightKg, S.unit])
-  const strength = useMemo(() => strengthOf(workouts, now, { bodyweightKg, unit: S.unit }), [workouts, now, bodyweightKg, S.unit])
+  const fatigue = useMemo(() => fatigueOf(workouts, now, { bodyweightKg, unit: S.unit, secondaryCredit: S.muscleSecondaryCredit }), [workouts, now, bodyweightKg, S.unit, S.muscleSecondaryCredit])
+  const strength = useMemo(() => strengthOf(workouts, now, { bodyweightKg, unit: S.unit, secondaryCredit: S.muscleSecondaryCredit }), [workouts, now, bodyweightKg, S.unit, S.muscleSecondaryCredit])
   const muscleExercises = useMemo(() => (sel ? strengthExerciseRowsForMuscle(S, now, sel) : []), [S, now, sel, lang])
-  const lastTrained = useMemo(() => latestMuscleTraining(workouts), [workouts])
+  const lastTrained = useMemo(() => latestMuscleTraining(workouts, S.muscleSecondaryCredit), [workouts, S.muscleSecondaryCredit])
   const strengthHint = slug => {
     if (lastTrained[slug] == null) return t('not trained')
     const weeks = weeksSinceTraining(now, lastTrained[slug])
@@ -158,13 +158,13 @@ function MuscleBalance({ S }) {
   // would just be empty and read as "you trained nothing".
   const rated = inWin.some(w => w.entries.some(e => e.sets.some(s => s.done && isHardSet(s))))
   const on = !weekly && hard && rated
-  const load = loadOfWorkouts(inWin, on ? isHardSet : null)
+  const load = loadOfWorkouts(inWin, on ? isHardSet : null, S.muscleSecondaryCredit)
   const planned = weekly && weekOffset === 0 ? loadOfWeeklyPlan(S) : {}
   const comparisonMuscles = MUSCLES
     .filter(muscle => (planned[muscle] || 0) > 0 || (load[muscle] || 0) > 0)
     .sort((a, b) => (load[b] || 0) - (load[a] || 0) || (planned[b] || 0) - (planned[a] || 0) || MUSCLES.indexOf(a) - MUSCLES.indexOf(b))
   const volWin = S.workouts.filter(w => workoutAt(w) > now - 90 * 86400000)
-  const vol90 = loadOfWorkouts(volWin, null)
+  const vol90 = loadOfWorkouts(volWin, null, S.muscleSecondaryCredit)
   const { worked, missed } = rankOf(load)
   const { worked: strengthOrder } = rankOf(strength)
   const detrained = strengthOrder.filter(slug => strength[slug] < 1)
