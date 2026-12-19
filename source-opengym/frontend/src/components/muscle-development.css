@@ -27,3 +27,8 @@
 .muscle-direction-legend i { width:12px; height:12px; border-radius:3px; background:var(--bm-direction,var(--surface-2)); }
 .muscle-direction-legend .bm-steady { background:color-mix(in srgb,var(--label) 26%,var(--surface-2)); }
 .muscle-direction-legend .bm-missing { border:1px dashed var(--label); }
+
+/* Give the longer visualization names and native date inputs a full row on phones. */
+@media (max-width: 440px) {
+  .muscle-development .muscle-controls { grid-template-columns: minmax(0, 1fr); }
+}
