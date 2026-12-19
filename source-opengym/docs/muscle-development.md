@@ -2,14 +2,18 @@
 
 Stats has an interactive front/back map and a keyboard-accessible value list. The
 visualization preference is saved alongside existing settings; the date filter and
-open profile are local UI state. Color denotes magnitude, not verdicts. In the
-strength view, signed change still appears in the value list and profile.
+open profile are local UI state. In the strength view, separate colors show improvement and decline at a shared
+magnitude scale. Neutral steady and dashed insufficient-data indicators are separate;
+exact signed values also appear in the muscle labels and profiles.
 
 Training volume reads completed working sets through the shared muscle intelligence
 index. Direct volume and weighted secondary credit are shown separately. Relative
 volume compares against the personalized completed-week baseline preceding the
 selected reporting window. Estimated fatigue is evaluated as of that period's end
-and includes resolved historical training before the shown window.
+and includes resolved historical training before the shown window. A stamped
+workout bodyweight takes precedence. Without one, the dashboard uses the most
+recent valid profile weigh-in on or before the selected end date; if there is none,
+the fatigue engine keeps its existing fallback.
 
 Performance is not a direct measure of muscle growth. For each exercise, the app
 uses the existing configured estimated 1RM formula and dumbbell loading convention

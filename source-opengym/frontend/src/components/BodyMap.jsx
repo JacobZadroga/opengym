@@ -26,7 +26,13 @@ function useBodyPaths() {
   return paths
 }
 
-function View({ view, levels, onMuscle, selected }) {
+function strengthDirection(value) {
+  if (!Number.isFinite(value)) return 'missing'
+  if (Math.abs(value) < .05) return 'steady'
+  return value > 0 ? 'up' : 'down'
+}
+
+function View({ view, levels, onMuscle, selected, signed, valueLabels }) {
   const activate = (event, slug) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
     if (event.key === ' ') event.preventDefault()
@@ -39,16 +45,16 @@ function View({ view, levels, onMuscle, selected }) {
       {MUSCLES.map(slug => (view.p[slug] || []).map((d, i) =>
         <path
           key={slug + i}
-          className={'bm-m l' + (levels[slug] || 0) + (selected === slug ? ' sel' : '')}
+          className={'bm-m l' + (levels[slug] || 0) + (selected === slug ? ' sel' : '') + (signed ? ' bm-' + strengthDirection(signed[slug]) : '')}
           d={d}
           onClick={onMuscle ? () => onMuscle(slug) : undefined}
           onKeyDown={onMuscle ? event => activate(event, slug) : undefined}
           role={onMuscle ? 'button' : undefined}
           tabIndex={onMuscle ? 0 : undefined}
-          aria-label={onMuscle ? t(MUSCLE_NAME[slug]) : undefined}
+          aria-label={onMuscle ? (valueLabels?.[slug] || t(MUSCLE_NAME[slug])) : undefined}
           aria-pressed={onMuscle ? selected === slug : undefined}
         >
-          <title>{t(MUSCLE_NAME[slug])}</title>
+          <title>{valueLabels?.[slug] || t(MUSCLE_NAME[slug])}</title>
         </path>))}
     </svg>
   )
@@ -61,15 +67,20 @@ function View({ view, levels, onMuscle, selected }) {
  * `{ at, level, exclusive? }` `thresholds` for a fixed absolute scale (recovery views use this
  * to keep their semantic bands stable); omitting it preserves the balance behavior.
  */
-export default function BodyMap({ load = {}, thresholds, body = 'male', onMuscle, selected, className = '' }) {
+export default function BodyMap({ load = {}, thresholds, signed, valueLabels, body = 'male', onMuscle, selected, className = '' }) {
   const paths = useBodyPaths()
-  const levels = levelsOf(load, thresholds)
+  // Both directions share the same magnitude scale. Missing and displayed zero
+  // remain neutral rather than suppressing the intensity of actual changes.
+  const strengths = signed && Object.fromEntries(Object.entries(signed)
+    .filter(([, value]) => ['up', 'down'].includes(strengthDirection(value)))
+    .map(([slug, value]) => [slug, Math.abs(value)]))
+  const levels = levelsOf(strengths || load, thresholds)
   const g = paths && (paths[body] || paths.male)
   return (
     <div className={'bodymap ' + className}>
       {g ? <>
-        <View view={g.front} levels={levels} onMuscle={onMuscle} selected={selected} />
-        <View view={g.back} levels={levels} onMuscle={onMuscle} selected={selected} />
+        <View view={g.front} levels={levels} onMuscle={onMuscle} selected={selected} signed={signed} valueLabels={valueLabels} />
+        <View view={g.back} levels={levels} onMuscle={onMuscle} selected={selected} signed={signed} valueLabels={valueLabels} />
       </> : <div className="bm-ph" aria-hidden="true" />}
     </div>
   )

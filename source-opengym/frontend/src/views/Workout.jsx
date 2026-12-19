@@ -6,7 +6,7 @@ import { useStore } from '../store/useStore.js'
 import { workoutControls } from '../lib/workout-controls.js'
 import { useUI } from '../store/useUI.js'
 import { EXIDX, exOr, betterWeight } from '../lib/exercises.js'
-import { exAvailable } from '../lib/equipment.js'
+import { canSuggestExercise } from '../lib/exercise-eligibility.js'
 import { usesBar } from '../lib/bar.js'
 import { loadKindFor, baseWeightFor, inventoryFor, rowLoad, sameLoad, plateDelta, dropGrid } from '../lib/plates.js'
 import { effectiveRoutines, effectiveRoutineIds, lastEntryFor, bestWeightFor, bestWeightForEntry, buildSets, freestyleConfig, defaultConfig, setsDoneActive, setUnitsTotal, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, repStep, EFFORT, effortOf, stepEffort, capEffort, cascadeWeight, insertWarmupRow, barFloor, makeWarmupAt, canBeWarmup, makeWorkAt, removeRowAt, removeLastSet, setSpanAt, copyRowAt, copySpanAt, insertRowAt, pairAdjacent, unpairSuperset, cleanupSg, applyIntensifierPlan, pinnedNoteFor, exNoteFor, setsRepsOf } from '../lib/history.js'
@@ -1389,7 +1389,7 @@ function ActiveWorkout() {
     const commit = cfg => {
       if (focusMode) focusPointerEpoch.current++
       update(s => {
-        if (!s.active || (suggested && (s.active.start !== A.start || s.active.editingWorkoutId || s.active.backfill || s.active.entries.some(e => e.id === ex.id) || !exAvailable(s, ex)))) return
+        if (!s.active || (suggested && (s.active.start !== A.start || !canSuggestExercise(s, ex)))) return
         const full = { ...cfg, id: ex.id }
         // A planned session builds the exercise the way its routine would (prescription, reps
         // source, target); freestyle reproduces what you did last time.
@@ -1427,7 +1427,7 @@ function ActiveWorkout() {
     handledSuggestion.current = true
     nav('/workout', { replace: true })
     const ex = EXIDX[id]
-    if (!ex || A.editingWorkoutId || A.backfill || A.entries.some(e => e.id === ex.id) || !exAvailable(S, ex)) return
+    if (!ex || !canSuggestExercise(S, ex)) return
     configureAddedExercise(ex, false, true)
   }, [nav, A, S, configureAddedExercise])
   // Ending the session without saving it. The ⋯ menu's last item since the header's ✕ became the
