@@ -136,10 +136,43 @@ export function summarizeMuscles(history, { days = 14, startDate, endDate, exclu
   return stats
 }
 
-/** Eight full 7-day buckets before the analysis window; ignore entirely inactive weeks. */
+// Confidence is based on completed training anywhere in the program, not on
+// whether any particular muscle was skipped. Missing weeks aren't zero sets.
+function baselineContext(history, end, horizon) {
+  const trainingDays = [...new Set(history.records.filter(r =>
+    !r.active && r.day <= end && r.day >= end - Math.max(horizon, 112),
+  ).map(r => r.day))].sort((a, b) => a - b)
+  if (!trainingDays.length) return { confidence: 0, inactiveDays: null, resuming: false }
+  const intervals = trainingDays.slice(1).map((d, i) => d - trainingDays[i])
+  const grace = Math.min(28, Math.max(7, intervals.length >= 3 ? 1.5 * median(intervals) : 7))
+  // Leave normal cadence alone, then taper to zero by an eight-week absence.
+  const confidenceForGap = gap => clamp((56 - gap) / (56 - grace))
+  const inactiveDays = end - trainingDays.at(-1)
+  let returnDay
+  let interruption
+  for (let i = intervals.length - 1; i >= 0; i--) {
+    if (trainingDays[i + 1] < end - 56) break
+    if (intervals[i] < Math.max(21, grace)) continue
+    returnDay = trainingDays[i + 1]
+    interruption = intervals[i]
+    break
+  }
+  // One workout doesn't restore confidence in a pre-break pattern. Let up to
+  // three weeks with actual training gradually restore the original influence.
+  const resumedWeeks = returnDay == null ? 0 : new Set(trainingDays
+    .filter(d => d >= returnDay).map(d => Math.floor((d - returnDay) / 7))).size
+  const resuming = returnDay != null && resumedWeeks < 3
+  const oldConfidence = interruption == null ? 1 : confidenceForGap(interruption)
+  const returnConfidence = resuming ? oldConfidence + (1 - oldConfidence) * resumedWeeks / 3 : 1
+  return { confidence: Math.min(confidenceForGap(inactiveDays), returnConfidence), inactiveDays, resuming }
+}
+
+/** Eight full 7-day buckets before the analysis window; weight confidence by continuity. */
 export function muscleBaselines(history, comparisonDays = 14, endDate = history.date) {
   const days = Math.max(1, Math.floor(Number(comparisonDays) || 14))
-  const cutoff = dayOf(endDate) - days
+  const end = validDate(endDate) ? Math.min(dayOf(endDate), dayOf(history.date)) : dayOf(history.date)
+  const cutoff = end - days
+  const context = baselineContext(history, end, days + 56)
   const weeks = Array.from({ length: 8 }, () => ({ active: false, volume: byMuscle(() => 0) }))
   const muscleDays = byMuscle(() => new Set())
   for (const record of history.records) {
@@ -157,9 +190,9 @@ export function muscleBaselines(history, comparisonDays = 14, endDate = history.
     const gaps = dates.slice(1).map((d, i) => d - dates[i])
     const volumes = active.map(w => w.volume[slug])
     const enough = active.length >= 3 && dates.length >= 3
-    // Include zeros within otherwise active weeks; long layoffs alone do not erase habit.
+    // Include zeros within otherwise active weeks, not wholly unrecorded weeks.
     const weekly = enough ? median(volumes) : null
-    return { expected: weekly > 0 ? weekly * days / 7 : null, activeWeeks: active.length, recordedDays: dates.length, typicalGap: gaps.length >= 2 ? median(gaps) : null }
+    return { ...context, expected: weekly > 0 && context.confidence > 0 ? weekly * days / 7 : null, activeWeeks: active.length, recordedDays: dates.length, typicalGap: gaps.length >= 2 ? median(gaps) : null }
   })
 }
 
@@ -178,19 +211,20 @@ export function muscleIntelligence(history, { excludedMuscles, now, unit, bodywe
     const relative = typical.expected == null ? null : stat.effective / typical.expected
     const known = long[slug].lastDate != null
     const gap = Math.max(2, typical.typicalGap ?? 7)
+    const towardNeutral = value => .5 + (value - .5) * typical.confidence
     const components = {
-      deficit: relative == null ? .5 : clamp(1 - relative),
-      recency: stat.daysSince == null ? .4 : clamp(stat.daysSince / (gap * 2)),
+      deficit: relative == null ? .5 : towardNeutral(clamp(1 - relative)),
+      recency: stat.daysSince == null ? .4 : towardNeutral(clamp(stat.daysSince / (gap * 2))),
       recovery: known ? 1 - (fatigue[slug] || 0) : .5,
-      balance: relative == null ? .5 : clamp(.5 + (1 - relative) / 3),
+      balance: relative == null ? .5 : towardNeutral(clamp(.5 + (1 - relative) / 3)),
       variety: known ? clamp(.5 + (Object.keys(long[slug].exercises).length - Object.keys(stat.exercises).length) * .075) : .5,
     }
     const isExcluded = excluded.has(slug)
     const priority = isExcluded ? 0 : Math.round(100 * clamp(Object.entries(MUSCLE_PRIORITY_WEIGHTS).reduce((sum, [k, weight]) => sum + weight * components[k], 0)))
-    const neglected = !isExcluded && relative != null && relative < .6 && (stat.daysSince ?? 0) >= Math.max(5, gap * 1.4)
+    const neglected = !isExcluded && typical.confidence >= .65 && relative != null && relative < .6 && (stat.daysSince ?? 0) >= Math.max(5, gap * 1.4)
     const num = n => Number(n.toFixed(1))
     const explanation = isExcluded ? 'Excluded from recommendations.' :
-      `${num(stat.effective)} effective sets in the last 14 days${relative == null ? '' : `, compared with your usual ${num(typical.expected)}`}.` +
+      `${num(stat.effective)} effective sets in the last 14 days${relative == null ? '' : `, compared with your ${typical.confidence < .65 ? "older baseline of" : "usual"} ${num(typical.expected)}`}.` +
       (stat.daysSince == null ? ' No completed training recorded.' : stat.daysSince === 0 ? ' Last trained today.' : ` Last trained ${stat.daysSince} day${stat.daysSince === 1 ? '' : 's'} ago.`)
     return { ...stat, baseline: typical.expected, baselineDetails: typical, relative, fatigue: fatigue[slug] ?? 0, priority, components, neglected, excluded: isExcluded, explanation }
   })

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { EXIDX, EXDB, smOf } from './exercises.js'
 import { LANGS, DERIVED_LOCALES } from './i18n-core.js'
 import {
-  MUSCLE_NAME, exerciseMuscleSnapshot, hasExplicitMuscleMetadata, levelsOf, loadOf,
+  MUSCLE_NAME, effectiveMuscleWeights, exerciseMuscleSnapshot, hasExplicitMuscleMetadata, levelsOf, loadOf,
   loadOfWorkouts, loadOfWeeklyPlan, matchesMuscleGroups, muscleBalanceWindow, muscleGroupsOf,
   musclesOf, muscleWeightsOf, rankOf
 } from './muscles.js'
@@ -292,5 +292,22 @@ describe('MUSCLE_NAME as i18n keys', () => {
       const missing = Object.values(MUSCLE_NAME).filter(name => !(name in mod.default))
       expect(missing, file).toEqual([])
     }
+  })
+})
+
+describe('configurable secondary estimates', () => {
+  const ex = { id: 'test-press', primaries: ['chest'], secondaries: ['chest', 'triceps'] }
+  const entry = { id: ex.id, muscleSnapshot: exerciseMuscleSnapshot(ex), sets: [{ done: true }, { done: true }] }
+  const plan = { routines: [{ id: 'r', ex: [{ id: ex.id, sets: 2 }] }], week: { 1: ['r'] }, customEx: [ex] }
+  it.each([[undefined, .8], [.25, .5], [0, undefined], [1, 2]])('uses %s for completed and planned volume', (setting, secondary) => {
+    const actual = loadOfWorkouts([{ entries: [entry] }], null, setting)
+    expect(actual).toEqual(secondary === undefined ? { chest: 2 } : { chest: 2, triceps: secondary })
+    expect(loadOfWeeklyPlan({ ...plan, muscleSecondaryCredit: setting })).toEqual(actual)
+    expect(entry.muscleSnapshot.muscleWeights.triceps).toBe(.4)
+  })
+  it('recovers secondary roles from older snapshots without overriding custom weights', () => {
+    const old = { muscleGroups: ['chest', 'triceps', 'biceps'], muscleWeights: { chest: 1, triceps: .4, biceps: .7, deltoids: 0 } }
+    expect(effectiveMuscleWeights(old, .25)).toEqual({ chest: 1, triceps: .25, biceps: .7 })
+    expect(effectiveMuscleWeights(old, 0)).toEqual({ chest: 1, biceps: .7 })
   })
 })
