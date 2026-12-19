@@ -13,3 +13,17 @@
 .muscle-metrics dt { font-size:.85rem; }
 .muscle-attention { list-style:none; padding:0; }
 .muscle-attention li { border-top:var(--hair) solid var(--sep); padding-top:8px; }
+/* Signed values use separate theme colors; both share the same four intensity bands. */
+.muscle-development .bm-up { --bm-direction:var(--green); }
+.muscle-development .bm-down { --bm-direction:var(--red); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l1 { fill:color-mix(in srgb,var(--bm-direction) 34%,var(--bm-base)); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l2 { fill:color-mix(in srgb,var(--bm-direction) 56%,var(--bm-base)); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l3 { fill:color-mix(in srgb,var(--bm-direction) 78%,var(--bm-base)); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l4 { fill:var(--bm-direction); }
+.muscle-development .bm-m.bm-steady { fill:color-mix(in srgb,var(--label) 26%,var(--bm-base)); }
+.muscle-development .bm-m.bm-missing:not(.sel):not(:focus-visible) { stroke:var(--sep); stroke-width:4; stroke-dasharray:7 4; }
+.muscle-direction-legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.8rem; }
+.muscle-direction-legend span { display:inline-flex; align-items:center; gap:4px; }
+.muscle-direction-legend i { width:12px; height:12px; border-radius:3px; background:var(--bm-direction,var(--surface-2)); }
+.muscle-direction-legend .bm-steady { background:color-mix(in srgb,var(--label) 26%,var(--surface-2)); }
+.muscle-direction-legend .bm-missing { border:1px dashed var(--label); }

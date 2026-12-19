@@ -61,7 +61,7 @@ it('suggests past exercises in the opted-in Add exercise picker and adds only on
     expect(host.querySelector('input[placeholder^="Search "]')).toBeTruthy()
     expect(pick).not.toHaveBeenCalled()
     act(() => section.querySelector('button').click())
-    expect(pick).toHaveBeenCalledWith(ex, true)
+    expect(pick).toHaveBeenCalledWith(ex, true, true)
   } finally {
     act(() => root.unmount())
     useUI.setState({ sheets: [] })

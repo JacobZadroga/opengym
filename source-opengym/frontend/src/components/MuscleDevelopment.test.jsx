@@ -4,11 +4,19 @@ import { createRoot } from 'react-dom/client'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import MuscleDevelopment from './MuscleDevelopment.jsx'
 
-const mocks = vi.hoisted(() => ({ update: vi.fn() }))
+const mocks = vi.hoisted(() => ({ update: vi.fn(), fatigueOptions: vi.fn() }))
 vi.mock('../store/useStore.js', () => ({ useStore: { getState: () => ({ update: mocks.update }) } }))
 vi.mock('../sheets.jsx', () => ({ workoutDetailSheet: vi.fn() }))
 vi.mock('./BodyMap.jsx', () => ({ default: ({ onMuscle }) => <button onClick={() => onMuscle('chest')}>Map: Chest</button>, BodyMapLegend: () => null }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
+
+vi.mock('../lib/muscle-intelligence.js', async importOriginal => {
+  const original = await importOriginal()
+  return { ...original, muscleIntelligence(history, opts) {
+    mocks.fatigueOptions(opts)
+    return original.muscleIntelligence(history, opts)
+  } }
+})
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 let host, root
@@ -18,6 +26,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   mocks.update.mockReset()
+  mocks.fatigueOptions.mockClear()
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -50,4 +59,28 @@ it('saves the visualization preference and exposes custom dates', () => {
   expect(copy.muscleDevelopmentMode).toBe('strength')
   choose(period, 'custom')
   expect(host.querySelectorAll('input[type=date]')).toHaveLength(2)
+})
+
+
+function setDates(fromValue, throughValue) {
+  choose(host.querySelector('select'), 'custom')
+  const [from, through] = host.querySelectorAll('input[type=date]')
+  for (const [input, value] of [[from, fromValue], [through, throughValue]]) {
+    act(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
+      descriptor.set.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
+}
+
+it('only uses valid weigh-ins on or before the end of the chosen range', () => {
+  act(() => root.render(<MuscleDevelopment S={{ ...state, bodyweight: [
+    { d: '2026-10-12', w: 180 }, { d: '2026-10-20', w: 195 }, { d: '2026-10-17', w: Infinity },
+  ] }} />))
+  setDates('2026-10-01', '2026-10-18')
+  expect(mocks.fatigueOptions.mock.lastCall[0].bodyweightKg).toBeCloseTo(81.65, 1)
+  setDates('2026-10-01', '2026-10-10')
+  expect(mocks.fatigueOptions.mock.lastCall[0].bodyweightKg).toBeUndefined()
 })

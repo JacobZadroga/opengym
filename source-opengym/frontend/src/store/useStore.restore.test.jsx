@@ -47,9 +47,11 @@ describe('saved workout state sync and restore', () => {
   })
 
   it('adopts a newer clean remote state while preserving a local active workout', async () => {
-    const active = { id: 'active-1', d: '2026-08-29', routineId: 'local', name: 'Local', entries: [] }
+    const active = { id: 'active-1', d: '2026-08-29', routineId: 'local', name: 'Local', entries: [],
+      smartFocus:'custom', smartMuscles:['chest'], smartGoal:'growth', smartBudgetSec:900,
+      smartConstraints:{equipment:['dumbbell'],profileId:'home',selection:'favorites',favorites:['press'],excludedExercises:['fly'],excludedMuscles:['triceps']} }
     const local = { ...clone(DEF), _ts: 10, routines: [routine('local')], active }
-    const remote = { ...clone(DEF), _ts: 20, routines: [routine('remote')], active: null }
+    const remote = { ...clone(DEF), _ts: 20, routines: [routine('remote')], active: null, muscleExcluded:['chest'], favEx:['other'] }
     useStore.setState({ S: local, user: { id: 'user-1' }, ready: true })
     api.mockResolvedValue({ state: remote })
 

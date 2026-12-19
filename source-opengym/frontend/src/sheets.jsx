@@ -45,8 +45,8 @@ import { speedUnitOf, toSpeed, fromSpeed } from './lib/speed.js'
 import { buildCompletedWorkout, sessionEnd } from './lib/finish-workout.js'
 import { refillAfter } from './lib/rotation.js'
 import { isWarmupRow, hasCompletedWork } from './lib/workout-model.js'
-import { smartLiveFilters } from './lib/workout-generator.js'
-import { detectPlateau, rankLiveExercises } from './lib/intelligent-live.js'
+import { canSuggestExercise } from './lib/exercise-eligibility.js'
+import { plateauStatus, rankLiveExercises } from './lib/intelligent-live.js'
 import { buildMuscleHistory } from './lib/muscle-intelligence.js'
 import { saveSessionAsRoutine } from './lib/session-routines.js'
 import { repeatSessionEntries } from './lib/session-repeat.js'
@@ -1042,9 +1042,9 @@ function ExerciseHistory({ exId }) {
   const [curve, setCurve] = useState('top')
   const plateau = useMemo(() => {
     const history = buildMuscleHistory({ workouts: st.workouts, catalogue: [ex], date: todayISO() })
-    return detectPlateau(history.exerciseHistory.get(exId)?.records)
+    return plateauStatus(history.exerciseHistory.get(exId)?.records)
   }, [st.workouts, ex, exId])
-  const showPlateau = plateau && st.dismissedPlateaus?.[exId] !== plateau.lastDate
+  const showPlateau = plateau.status === 'plateau' && st.dismissedPlateaus?.[exId] !== plateau.lastDate
   const onE1 = curve === 'e1rm' && h.e1rmPoints.length > 0
   const unit = h.metric === 'weight' ? st.unit : h.metric === 'reps' ? t('reps') : h.metric === 'sec' ? 's' : t('min')
   const e1Best = useMemo(() => Math.max(0, ...h.e1rmPoints.map(p => p.y)), [h])
@@ -1059,6 +1059,9 @@ function ExerciseHistory({ exId }) {
   return <>
     <h3 className={exerciseNameClass(ex)} style={{ marginBottom: 2 }}>{exerciseNameFor(ex)}</h3>
     <div className="muted small" style={{ marginBottom: 10 }}>{t('Exercise history')} · {tn('{0} session', '{0} sessions', h.total)}</div>
+    <p className="ss">{t('Plateau checks use completed, comparable loaded sets of 1–12 reps. Deloads, maintenance and long breaks interrupt the comparison.')}</p>
+    {plateau.status === 'insufficient' && <p className="ss">{t('Not enough comparable sessions to assess a plateau.')}</p>}
+    {plateau.status === 'varying' && <p className="ss">{t('No plateau detected in the last five comparable sessions.')}</p>}
     {showPlateau && <section className="item" aria-label={t('Potential plateau')}>
       <div className="grow"><div className="tt">{t('Potential plateau')}</div>
         <div className="ss">{t('Estimated strength stayed within 2% across {0} comparable sessions. Review your weight increments or progression settings.', plateau.sessions)}</div></div>
@@ -1349,9 +1352,9 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions, smar
     const catalogue = allExercises(st)
     return rankLiveExercises({
       workouts: sessionHistory(st).workouts, catalogue,
-      ...smartLiveFilters(st, catalogue), activeWorkout: st.active, date: st.active.d,
+      state: st, available: catalogue, activeWorkout: st.active, date: st.active.d,
       secondaryCredit: st.muscleSecondaryCredit, excludedMuscles: st.muscleExcluded, unit: st.unit,
-      focus: st.active.smartMuscles ?? st.active.smartFocus, goal: st.active.smartGoal, source: smartSwap ? likeEx : null,
+      focus: st.active.smartFocus === 'custom' ? st.active.smartMuscles || [] : st.active.smartFocus, goal: st.active.smartGoal, source: smartSwap ? likeEx : null,
       swapContext: smartSwap && Number.isInteger(swapIndex) ? {
         entries: st.active.entries, index: swapIndex, budget: st.active.smartBudgetSec,
         replacement: ex => {
@@ -1362,7 +1365,7 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions, smar
     })
   }, [freestyleSuggestions, smartSwap, likeEx, st, swapIndex])
   const visibleSuggestions = !byMuscle && (!narrowed || (smartSwap && bp === SAME && !q && !eqOn && !catOn)) ? suggestions : []
-  const pickRow = (e, reason, projection) => <div key={e.id} className="item" {...tappable(() => onPick(e))}>
+  const pickRow = (e, reason, projection) => <div key={e.id} className="item" {...tappable(() => typeof reason === 'string' ? onPick(e, false, true) : onPick(e))}>
         <Thumb ex={e} /><div className="grow"><div className={`tt ${exerciseNameClass(e)}`}>{isFav(st, e.id) && <Icon name="starFill" className="fav-star" />}{exerciseNameFor(e)}</div><div className="ss capitalize">{t(MUSCLE_NAME[e.tg] || e.tg || e.bp)} · {t(e.eq)}</div>{typeof reason === 'string' && reason && <div className="ss">{reason}</div>}{projection && typeof projection === 'object' && !Array.isArray(projection) && Object.keys(projection).length > 0 && <div className="ss">{t('Estimated effective sets: {0}', Object.entries(projection).filter(([, sets]) => sets > 0).sort((a,b) => b[1] - a[1]).slice(0,3).map(([m, sets]) => `${t(MUSCLE_NAME[m] || m)} ${fmtNum(Math.round(sets * 10) / 10)}`).join(' · '))}</div>}</div>
         {/* Accent tag = already in a routine/log ("Chosen"); the yellow star by the name = favourite. */}
         {usage[e.id] && <span className="tag acc"><Icon name="starFill" /></span>}
@@ -1372,7 +1375,7 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions, smar
             config right away. Tapping the row itself still opens the detail/config sheet, for
             when you want to set sets/reps before adding. */}
         <button className="iconbtn chev" aria-label={t('Add “{0}”', exerciseNameFor(e))} style={{ padding: 8, margin: -8 }}
-          onClick={ev => { ev.stopPropagation(); onPick(e, true) }}><Icon name="plus" /></button>
+          onClick={ev => { ev.stopPropagation(); if (typeof reason === 'string') onPick(e, true, true); else onPick(e, true) }}><Icon name="plus" /></button>
       </div>
   if (byMuscle) return <>
     <div className="row between" style={{ marginBottom: 10 }}><h3>{title || t('Add exercise')}</h3>
@@ -1418,6 +1421,7 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions, smar
       <button className={'chip nocap' + (!eqOn ? ' on' : '')} onClick={() => { setEq(''); setShown(50) }}>{t('Any equipment')}</button>
       {eqOpts.map(x => <button key={x} className={'chip' + (eqOn === x ? ' on' : '')} onClick={() => { setEq(x); setShown(50) }}>{t(x)}</button>)}
     </div>}
+    {!visibleSuggestions.length && (freestyleSuggestions || smartSwap) && !byMuscle && !q && !eqOn && !catOn && (!bp || bp === SAME) && <p className="small dim">{t('No suggestions match this workout’s restrictions. Use All to browse and manually choose a different exercise.')}</p>}
     {visibleSuggestions.length > 0 && <section aria-label={t(smartSwap ? 'Suggested alternatives' : 'Suggested from your history')}>
       <h4 className="sec">{t(smartSwap ? 'Suggested alternatives' : 'Suggested from your history')}</h4>
       <div className="list">{visibleSuggestions.map(({exercise, reason, projection}) => pickRow(exercise, reason, projection))}</div>
@@ -1457,8 +1461,13 @@ export function swapActiveWorkoutExercise(index) {
   // The "+" on a picker row commits with the default config, exactly as it does in the add
   // flows; tapping the row still opens the config sheet first.
   // Worded for the session, not the routine: a swap changes today's workout only.
-  const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, compatibleSwapConfig(ex, active.entries[index])) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, compatibleSwapConfig(ex, active.entries[index]), null, t('Use in this workout')), { title: t('Swap exercise'), like: active.entries[index].id, smartSwap: true, swapIndex: index })
-  function swapTo(ex, cfg) {
+  const picker = exercisePicker((ex, quick, suggested) => quick ? swapTo(ex, compatibleSwapConfig(ex, active.entries[index]), suggested) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg, suggested), null, null, compatibleSwapConfig(ex, active.entries[index]), null, t('Use in this workout')), { title: t('Swap exercise'), like: active.entries[index].id, smartSwap: true, swapIndex: index })
+  function swapTo(ex, cfg, suggested) {
+    const fresh = S()
+    if (suggested && (fresh.active?.start !== active.start || !canSuggestExercise(fresh, ex))) {
+      toast(t('This suggestion no longer matches your workout.'))
+      return
+    }
     // The picker is a chooser here, not a stack you keep adding from: one swap, then back to
     // the workout. (The add flow deliberately leaves it open.)
     picker.close()
@@ -2643,7 +2652,7 @@ function ShareWorkoutImage({ w, nameOf, close }) {
   const st = useStore(s => s.S)
   const update = useStore(s => s.update)
   const withMap = st.shareMap !== false
-  const model = useMemo(() => workoutCardModel(w, { unit: st.unit, nameOf }), [w, st.unit])
+  const model = useMemo(() => workoutCardModel(w, { unit: st.unit, nameOf, secondaryCredit: st.muscleSecondaryCredit }), [w, st.unit, st.muscleSecondaryCredit])
   // The last picture stays up while the next one is drawn, so the toggle never blanks the sheet.
   const [img, setImg] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -3386,7 +3395,7 @@ function FinishSummary({ w, prs, e1prs = [], close }) {
       {e1prs.map(p => <div key={p.id} className="small accent row" style={{ gap: 5 }}><Icon name="chartLine" style={{ fontSize: 13 }} />{t('Best estimated 1RM:')} <span className={exerciseNameClass(EXIDX[p.id])}>{EXIDX[p.id] ? exerciseNameFor(EXIDX[p.id]) : p.id}</span> · {fmtNum(p.est)} {st.unit}</div>)}
     </div>}
     <h4 className="sec" style={{ textAlign: 'start' }}>{t('What you just trained')}</h4>
-    <BodyMap load={loadOfWorkouts([w])} body={st.body} />
+    <BodyMap load={loadOfWorkouts([w], null, st.muscleSecondaryCredit)} body={st.body} />
     <div style={{ height: 14 }} />
     <LastAndNext st={st} w={w} />
     <CardioDone st={st} w={w} />

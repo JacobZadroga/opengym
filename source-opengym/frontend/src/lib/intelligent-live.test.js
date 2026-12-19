@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectPlateau, rankLiveExercises } from './intelligent-live.js'
+import { detectPlateau, plateauStatus, rankLiveExercises } from './intelligent-live.js'
 
 const press = { id: 'press', tg: 'pectorals', bp: 'chest' }
 const fly = { ...press, id: 'fly' }
@@ -45,6 +45,15 @@ describe('live ranking and exercise history', () => {
     expect(activeWorkout.entries).toHaveLength(1)
   })
 
+  it('retains favorites-only and include-new on live adds and swaps', () => {
+    const activeWorkout = { d: date, entries: [entry(press.id)], smartConstraints: {selection:'favorites', favorites:[leg.id, fly.id], excludedMuscles:[]} }
+    expect(ids({activeWorkout})).toEqual(expect.arrayContaining([leg.id, fly.id]))
+    expect(ids({activeWorkout})).not.toContain(squat.id)
+    expect(ids({activeWorkout, source:press})).toEqual([fly.id])
+    const includeNew = { ...activeWorkout, smartConstraints: { selection:'new' } }
+    expect(ids({activeWorkout:includeNew})).toContain(leg.id)
+  })
+
   it('offers similar swaps without suggesting an existing active entry', () => {
     const activeWorkout = { d: date, entries: [entry(press.id), entry(squat.id)] }
     expect(ids({ activeWorkout, source: press })).toEqual([fly.id])
@@ -56,6 +65,8 @@ describe('potential performance plateau', () => {
     const stable = samples()
     expect(detectPlateau(stable)).toMatchObject({ sessions: 5, spread: 0 })
     expect(detectPlateau(stable.slice(1))).toBeNull()
+    expect(plateauStatus(stable.slice(1)).status).toBe('insufficient')
+    expect(plateauStatus([...stable.slice(0, -1), record('2026-01-24', 105)]).status).toBe('varying')
     expect(detectPlateau([...stable.slice(1), stable[1]])).toBeNull()
     expect(detectPlateau([...stable.slice(0, -1), record('2026-01-24', 105)])).toBeNull()
     expect(detectPlateau([...stable.slice(0, -1), record('2026-01-24', 100, { plan: { kind: 'deload' } })])).toBeNull()

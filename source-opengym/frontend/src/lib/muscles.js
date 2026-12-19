@@ -229,13 +229,23 @@ export function muscleCredits(exercise, secondaryCredit = SECONDARY) {
   if (!ex) return {}
   const credit = Number.isFinite(secondaryCredit) ? Math.max(0, Math.min(1, secondaryCredit)) : SECONDARY
   const parts = explicitPartsOf(ex)
+  if (!parts && ex.muscleWeights && typeof ex.muscleWeights === 'object') {
+    // Older snapshots flattened the anatomical groups, but retain the original 0.4
+    // secondary marker in their weight map. Keep arbitrary legacy weights unchanged.
+    const weights = muscleWeightsOf(ex)
+    if (Object.keys(weights).length) return Object.fromEntries(Object.entries(weights)
+      .filter(([, weight]) => weight > 0)
+      .map(([slug, weight]) => [slug, weight === SECONDARY
+        ? { primary: 0, secondary: credit }
+        : { primary: weight, secondary: 0 }]))
+  }
   const explicit = explicitGroupsOf(ex)
   const useParts = parts && [...parts.primary, ...parts.secondary].some(canonicalMuscle)
   const primary = canonicalUnique(useParts ? parts.primary : explicit || [ex.tg])
   const secondary = canonicalUnique(useParts ? parts.secondary : explicit ? [] : [ex.mg, ...arrayOf(smOf(ex))])
   const out = {}
   for (const slug of primary) if (MUSCLES.includes(slug)) out[slug] = { primary: 1, secondary: 0 }
-  for (const slug of secondary) if (MUSCLES.includes(slug) && !out[slug]) out[slug] = { primary: 0, secondary: credit }
+  for (const slug of secondary) if (MUSCLES.includes(slug) && !out[slug] && ex.muscleWeights?.[slug] !== 0) out[slug] = { primary: 0, secondary: credit }
   if (!Object.keys(out).length) {
     for (const [slug, weight] of Object.entries(muscleWeightsOf(ex))) {
       if (MUSCLES.includes(slug) && weight > 0) out[slug] = { primary: weight, secondary: 0 }
@@ -244,7 +254,14 @@ export function muscleCredits(exercise, secondaryCredit = SECONDARY) {
   return out
 }
 
-/** Muscles one exercise trains: positive effective stimulus only. */
+/** Derived numeric credit for training estimates; independent from anatomical search metadata. */
+export function effectiveMuscleWeights(ex, secondaryCredit) {
+  return Object.fromEntries(Object.entries(muscleCredits(ex, secondaryCredit))
+    .map(([slug, { primary, secondary }]) => [slug, primary + secondary])
+    .filter(([, weight]) => weight > 0))
+}
+
+/** Muscles one exercise trains: positive default stimulus for catalogue browsing. */
 export function musclesOf(ex) {
   return Object.fromEntries(Object.entries(muscleWeightsOf(ex)).filter(([, weight]) => weight > 0))
 }
@@ -274,14 +291,14 @@ export function exerciseMuscleSnapshot(ex) {
  * times a single set. Volume in kg is deliberately not used: 100 kg of leg press
  * against 12 kg of lateral raise says nothing about which muscle worked harder.
  */
-export function loadOf(items) {
+export function loadOf(items, secondaryCredit) {
   const load = {}
   items.forEach(item => {
     const { id, sets } = item || {}
     if (!sets) return
     const historical = item.ex || item.exercise
     const source = historical?.muscleWeights ? historical : (EXIDX[id] || historical || item)
-    const m = musclesOf(source)
+    const m = effectiveMuscleWeights(source, secondaryCredit)
     for (const slug in m) load[slug] = (load[slug] || 0) + m[slug] * sets
   })
   return load
@@ -293,9 +310,9 @@ export function loadOf(items) {
  * question from where the sets went: a muscle can lead on volume and still never be trained
  * near failure.
  */
-export const loadOfWorkouts = (workouts, pick) =>
+export const loadOfWorkouts = (workouts, pick, secondaryCredit) =>
   loadOf((workouts || []).flatMap(w =>
-    (w.entries || []).map(e => ({ id: e.id, ex: e.exercise || e, sets: (e.sets || []).filter(s => s.done && !isWarmupRow(s) && (!pick || pick(s))).length }))))
+    (w.entries || []).map(e => ({ id: e.id, ex: e.exercise || e, sets: (e.sets || []).filter(s => s.done && !isWarmupRow(s) && (!pick || pick(s))).length }))), secondaryCredit)
 
 /**
  * Workouts in one existing Muscle balance range, with time injected for deterministic tests.
@@ -312,8 +329,8 @@ export function muscleBalanceWindow(workouts, win, now = Date.now(), today = tod
 }
 
 /** Load a routine *would* produce, from its planned set counts. */
-export const loadOfRoutine = (routine, exercises = {}) =>
-  loadOf((routine?.ex || []).map(c => ({ id: c.id, ex: exercises[c.id] || c, sets: c.sets || 1 })))
+export const loadOfRoutine = (routine, exercises = {}, secondaryCredit) =>
+  loadOf((routine?.ex || []).map(c => ({ id: c.id, ex: exercises[c.id] || c, sets: c.sets || 1 })), secondaryCredit)
 
 /**
  * Effective sets programmed by the live recurring week; overrides and history are not plans.
@@ -333,7 +350,7 @@ export function loadOfWeeklyPlan(S) {
   for (const id of ids) {
     const routine = routines.get(id)
     if (!routine) continue
-    for (const [slug, sets] of Object.entries(loadOfRoutine(routine, exercises))) {
+    for (const [slug, sets] of Object.entries(loadOfRoutine(routine, exercises, S?.muscleSecondaryCredit))) {
       load[slug] = (load[slug] || 0) + sets
     }
   }
@@ -341,8 +358,8 @@ export function loadOfWeeklyPlan(S) {
 }
 
 /** Load for a workout still in progress — the sets ticked so far. */
-export const loadOfActive = active =>
-  loadOf((active?.entries || []).map(e => ({ id: e.id, ex: e.exercise || e, sets: (e.sets || []).filter(s => s.done && !isWarmupRow(s)).length })))
+export const loadOfActive = (active, secondaryCredit) =>
+  loadOf((active?.entries || []).map(e => ({ id: e.id, ex: e.exercise || e, sets: (e.sets || []).filter(s => s.done && !isWarmupRow(s)).length })), secondaryCredit)
 
 /**
  * Shade buckets 0–4 per muscle.

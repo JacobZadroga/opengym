@@ -1,6 +1,9 @@
-import { allExercises } from './exercises.js'
+import { allExercises, canonicalExId } from './exercises.js'
 import { exAvailable, activeProfile, profileEquipment, eqAvailable } from './equipment.js'
+import { muscleGroupsOf } from './muscles.js'
 import { buildMuscleHistory, muscleIntelligence, muscleCredits } from './muscle-intelligence.js'
+import { plannedOf, weightIncrement } from './progression.js'
+import { applyBackoff } from './backoff.js'
 import { buildPlannedEntry } from './session-start.js'
 import { buildSets, defaultConfig, modeOf, effectiveRoutines, entryExcluded, entryRoutineId } from './history.js'
 import { dbLoadFor, historyAs } from './dumbbells.js'
@@ -8,10 +11,9 @@ import { isWarmupRow } from './workout-model.js'
 import { todayISO } from './format.js'
 import { estimateWorkoutSeconds } from './workout-duration.js'
 
-const lower = ['gluteal', 'quadriceps', 'hamstring', 'adductors', 'hip-flexors', 'calves', 'tibialis', 'lower-back']
-const push = ['chest', 'deltoids', 'triceps', 'serratus']
-const pull = ['upper-back', 'trapezius', 'biceps', 'forearm']
-export const FOCUSES = { full: null, upper: [...push, ...pull], lower, push, pull, legs: lower.slice(0, -1) }
+import { eligibility, FOCUSES, selectionMode } from './exercise-eligibility.js'
+export { FOCUSES }
+
 export const smartDefaults = Object.freeze({ minutes: 30, focus: 'auto', goal: 'general', selection: 'history', excludedExercises: [], muscles: [], profileId: '' })
 const prescriptions = {
   growth: { reps: 10, sec: 40, sets: 3, restSec: 90 },
@@ -30,7 +32,7 @@ export function configuredSmartRow(S, ex, history, goal = 'general') {
   const source = rec => history.workoutById?.get(rec.workoutId) || {}
   const records = all.filter(rec => !entryExcluded(source(rec), rec.entry))
   const latest = records[0]
-  const base = { ...defaultConfig(ex.id), ...prescriptions[goal], id: ex.id, ...(S.restSec > 0 ? {restSec:S.restSec} : {}) }
+  const base = { ...defaultConfig(ex.id), ...prescriptions[goal], id: ex.id, ...(Number.isFinite(S.restSec) && S.restSec >= 0 ? {restSec:S.restSec} : {}) }
   const cfg = { ...base }
   const own = latest?.entry?.target || {}
   // Reuse settings that belong to this exercise, not its old routine, superset or weight.
@@ -50,15 +52,28 @@ export function configuredSmartRow(S, ex, history, goal = 'general') {
   if (latest && Number.isFinite(lastWeight)) cfg.weight = lastWeight
   const routinePolicy = latest && S.routines?.find(r => r.id === entryRoutineId(source(latest), latest.entry))
   const built = buildPlannedEntry(snapshot, cfg, routinePolicy, { noProg: !latest })
-  return { id: ex.id, exercise: ex, setupSeconds: ex.eq === 'barbell' ? 60 : 40, ...built }
+  return { id: ex.id, exercise: ex, setupSeconds: ex.eq === 'barbell' ? 60 : 40, defaultRestSec: S.restSec, ...built }
+}
+
+export function validWorkoutMinutes(input) {
+  return typeof input === 'number' || (typeof input === 'string' && input.trim() !== '')
+    ? Number.isInteger(Number(input)) && Number(input) >= 1 && Number(input) <= 180
+    : false
 }
 
 export function editSmartRow(row, patch, S) {
   const target = { ...row.target, ...patch }
-  if ('reps' in patch && target.repsMin > target.reps) delete target.repsMin
+  if (Object.keys(patch).every(key => key === 'restSec')) return { ...row, target }
+  if ('reps' in patch && target.repsMin >= target.reps) delete target.repsMin
   if ('sets' in patch || 'reps' in patch) delete target.rowReps
-  const sets = buildSets({ ...S, workouts: [] }, target, { useTarget: true, planReps: true })
-  return { ...row, target, planned: target, plan: { kind: 'off' }, sets }
+  const step = modeOf(target) === 'reps' ? weightIncrement(target,S.unit) : undefined
+  let sets = buildSets({ ...S, workouts: [] }, target, { useTarget: true, planReps: true, step })
+  if (target.backoffStep > 0) sets = applyBackoff(sets,target.backoffStep)
+  // The new explicit target, not the original automated recommendation, was used to open the
+  // workout. Keep the chosen policy available to future workouts without repeating its old rationale.
+  const plan = row.plan?.policy === 'off' || row.plan?.kind === 'off'
+    ? row.plan : { policy: row.plan?.policy, kind: 'hold', why: ['Manually adjusted in Smart Workout preview.'] }
+  return { ...row, target, planned: plannedOf(target), plan, sets }
 }
 
 // Snapshot the actual preview filter: later global settings or a profile edit do not
@@ -67,6 +82,10 @@ export function smartSessionConstraints(state, prefs) {
   const profile = activeProfile(state)
   return {
     equipment: profile ? [...profileEquipment(profile)] : null,
+    ...(profile ? { profileId: profile.id } : {}),
+    selection: selectionMode(prefs?.selection),
+    excludedMuscles: [...new Set(Array.isArray(state.muscleExcluded) ? state.muscleExcluded : [])],
+    ...(prefs?.selection === 'favorites' ? { favorites: [...new Set(state.favEx || [])] } : {}),
     excludedExercises: [...new Set((Array.isArray(prefs?.excludedExercises) ? prefs.excludedExercises : []).filter(id => typeof id === 'string'))],
   }
 }
@@ -90,17 +109,14 @@ export function prepareSmartContext(S, date = todayISO(), prefs = {}) {
   history.workoutById = new Map((S.workouts || []).filter(w => w?.id != null).map(w => [w.id,w]))
   const stats = muscleIntelligence(history, { excludedMuscles: S.muscleExcluded, unit: S.unit })
   const planned = new Set(effectiveRoutines(S, date).flatMap(r => r.ex.map(e => e.id)))
-  const blocked = new Set(S.muscleExcluded || [])
   const constraints = smartSessionConstraints(state, prefs)
-  const excluded = new Set(constraints.excludedExercises)
+  const eligible = eligibility({ state, history, active: null, constraints })
   const favorites = new Set(S.favEx || [])
   const candidates = catalogue.flatMap(ex => {
-    if (!exAvailable(state, ex) || excluded.has(ex.id)) return []
+    if (!eligible(ex)) return []
     const past = history.exerciseHistory.get(ex.id)
-    if (prefs.selection === 'history' && !past || prefs.selection === 'favorites' && !favorites.has(ex.id)) return []
     const credits = muscleCredits(ex, history.secondaryCredit)
     const primary = primaryOf(credits)
-    if (Object.entries(credits).some(([m,c]) => blocked.has(m) && c.primary + c.secondary > 0)) return []
     const base = primary.length ? primary.reduce((sum, m) => sum + (stats[m]?.priority ?? 50), 0) / primary.length : 42
     const days = past ? (Date.parse(date) - Date.parse(past.lastDate)) / 86400000 : 0
     const variety = Math.min(6, Math.max(0, days - 10) / 5)
@@ -113,13 +129,24 @@ export function prepareSmartContext(S, date = todayISO(), prefs = {}) {
 }
 
 const match = (candidate, focus, prefs) => {
-  const muscles = focus === 'custom' ? prefs.muscles : FOCUSES[focus]
+  const muscles = focus === 'custom' ? muscleGroupsOf({ primaries: prefs.muscles }) : FOCUSES[focus]
   return muscles == null || candidate.primary.some(m => muscles.includes(m))
 }
-export function generateSmartWorkout(ctx, { generation = 0, locked = [] } = {}) {
+export function generateSmartWorkout(ctx, { generation = 0, locked: requestedLocks = [] } = {}) {
   const { state, prefs, candidates, stats, history } = ctx
-  const budget = Math.min(180, Math.max(1, Number(prefs.minutes) || 30)) * 60
+  if (!validWorkoutMinutes(prefs.minutes)) return { rows: [], focus: prefs.focus, projection: {}, budget: 0, seconds: 0, allowed: [], invalidDuration: true }
+  const budget = Number(prefs.minutes) * 60
   const ranked = candidates.slice().sort((a, b) => b.base - a.base || (a.ex.id < b.ex.id ? -1 : 1))
+  const candidatesById = new Map(ranked.map(c => [canonicalExId(c.ex.id), c]))
+  const seenLocks = new Set()
+  const locked = requestedLocks.filter(row => {
+    const id = canonicalExId(row.id)
+    const candidate = candidatesById.get(id)
+    if (!candidate || seenLocks.has(id) || !match(candidate, prefs.focus, prefs)) return false
+    seenLocks.add(id)
+    return true
+  })
+  const incompatibleLocks = requestedLocks.length - locked.length
   const plannedRows = new Map()
   function rowFor(c) {
     if (!plannedRows.has(c.ex.id)) plannedRows.set(c.ex.id, configuredSmartRow(state,c.ex,history,prefs.goal))
@@ -130,7 +157,8 @@ export function generateSmartWorkout(ctx, { generation = 0, locked = [] } = {}) 
   let focus = prefs.focus
   if (focus === 'auto') {
     const groups = ['pull', 'push', 'legs'].map(key => {
-      const scored = ranked.filter(c => match(c, key, prefs)).slice(0,12)
+      if (locked.some(row => !match(candidatesById.get(canonicalExId(row.id)), key, prefs))) return {key, score:0}
+      const scored = ranked.filter(c => match(c, key, prefs) && !seenLocks.has(canonicalExId(c.ex.id))).slice(0,12)
       const feasible = scored.map(c => ({ c, row:rowFor(c) }))
         .filter(({row}) => estimateWorkoutSeconds([...locked,row]) <= budget)
       const pairFits = feasible.some(({row},i) => feasible.slice(i+1)
@@ -182,5 +210,5 @@ export function generateSmartWorkout(ctx, { generation = 0, locked = [] } = {}) 
     }
     if (!added) break
   }
-  return { rows, focus, projection, budget, seconds: estimateWorkoutSeconds(rows), allowed }
+  return { rows, focus, projection, budget, seconds: estimateWorkoutSeconds(rows), allowed, incompatibleLocks }
 }

@@ -5,7 +5,7 @@ import { swapActiveExercise } from './active-exercise-swap.js'
 import { isWarmupRow } from './workout-model.js'
 import { modeOf, setSpanAt } from './history.js'
 import { isAssisted } from './exercises.js'
-import { FOCUSES } from './workout-generator.js'
+import { eligibility, workoutFocusMuscles } from './exercise-eligibility.js'
 
 const DAY = 86400000
 const days = (a, b) => (Date.parse(a) - Date.parse(b)) / DAY
@@ -15,20 +15,19 @@ const MOVEMENTS = [/\b(squat|leg press)\b/i, /\b(deadlift|good morning|hip hinge
 const movement = ex => MOVEMENTS.findIndex(pattern => pattern.test(ex?.n || ''))
 const nameOrder = (a, b) => a.exercise.id < b.exercise.id ? -1 : a.exercise.id > b.exercise.id ? 1 : 0
 
-export function rankLiveExercises({ workouts, catalogue, available, activeWorkout, date, secondaryCredit, excludedMuscles = [], excludedExercises = [], focus, goal, source, swapContext, limit = 5, unit }) {
-  const focusedMuscles = Array.isArray(focus) ? focus : Object.hasOwn(FOCUSES, focus) ? FOCUSES[focus] : null
+export function rankLiveExercises({ workouts, catalogue, available, activeWorkout, state, date, secondaryCredit, excludedMuscles = [], excludedExercises = [], focus, goal, source, swapContext, limit = 5, unit }) {
+  const focusedMuscles = workoutFocusMuscles(focus)
   const h = buildMuscleHistory({ workouts, catalogue, activeWorkout, date, secondaryCredit })
-  const intel = muscleIntelligence(h, { excludedMuscles, unit })
-  const inWorkout = new Set(activeWorkout?.entries?.map(e => e.id))
+  const intel = muscleIntelligence(h, { excludedMuscles: activeWorkout?.smartConstraints?.excludedMuscles ?? excludedMuscles, unit })
+  const eligible = eligibility({ state, history: h, active: activeWorkout, available, excludedMuscles, excludedExercises, focus: focusedMuscles })
   const original = source && muscleCredits(source, h.secondaryCredit)
-  const blocked = new Set(excludedMuscles)
   const candidates = available.flatMap(exercise => {
     const seen = h.exerciseHistory.get(exercise.id)
-    if ((!seen && !source) || inWorkout.has(exercise.id) || excludedExercises.includes(exercise.id)) return []
+    if (!eligible(exercise)) return []
     const credits = muscleCredits(exercise, h.secondaryCredit)
     const mapped = main(exercise, h.secondaryCredit)
     const primary = mapped.length ? mapped : [exercise.tg || exercise.bp].filter(Boolean)
-    if (!primary.length || primary.some(m => blocked.has(m)) || (focusedMuscles?.length && !primary.some(m => focusedMuscles.includes(m)))) return []
+    if (!primary.length) return []
     const muscle = [...primary].sort((a, b) => (intel[b]?.priority ?? 0) - (intel[a]?.priority ?? 0))[0]
     const stats = intel[muscle]
     const age = seen ? days(date, seen.lastDate) : 0
@@ -36,7 +35,7 @@ export function rankLiveExercises({ workouts, catalogue, available, activeWorkou
     const rotation = age >= 21 && seen && (!liftTrend || liftTrend.change <= PLATEAU_SPREAD)
     const rotationBoost = rotation ? Math.min(8, age / 7) : 0
     let score = (stats?.priority ?? 50) + rotationBoost
-    let reason = stats?.explanation || 'You’ve logged completed working sets for this exercise.'
+    let reason = seen ? stats?.explanation || 'You’ve logged completed working sets for this exercise.' : 'Eligible for this workout; no previous working sets logged.'
     let projection = null
     if (source) {
       const shared = primary.filter(m => original[m]?.primary)
@@ -112,4 +111,10 @@ function comparableTrend(records = []) {
 export function detectPlateau(records) {
   const trend = comparableTrend(records)
   return trend && trend.spread <= PLATEAU_SPREAD + Number.EPSILON ? trend : null
+}
+
+export function plateauStatus(records) {
+  const trend = comparableTrend(records)
+  if (!trend) return { status: 'insufficient' }
+  return { ...trend, status: trend.spread <= PLATEAU_SPREAD + Number.EPSILON ? 'plateau' : 'varying' }
 }

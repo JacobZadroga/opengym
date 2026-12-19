@@ -9,7 +9,7 @@
 import { best1RM } from './onerm.js'
 import { entriesForExercise, workoutAt } from './history.js'
 import { STRENGTH_FULL_MS, STRENGTH_HALF_LIFE_MS, STRENGTH_FLOOR, halfLifeDecay } from './recovery.js'
-import { musclesOf } from './muscles.js'
+import { effectiveMuscleWeights, MUSCLES } from './muscles.js'
 import { EXIDX } from './exercises.js'
 import { hasCompletedWork, isWarmupRow } from './workout-model.js'
 import { exerciseNameFor } from './i18n-core.js'
@@ -36,19 +36,20 @@ function lastWorkSetAt(S, id) {
   return Number.isFinite(latest) ? latest : null
 }
 
-function snapshotWeights(entry) {
+function snapshotWeights(entry, secondaryCredit) {
   const catalogue = entry && typeof entry === 'object' ? EXIDX[entry.id] : null
-  if (catalogue) return musclesOf(catalogue)
-  const direct = entry && typeof entry === 'object'
-    ? (entry.muscleWeights || entry.muscleSnapshot?.muscleWeights)
-    : null
-  if (direct && typeof direct === 'object' && !Array.isArray(direct) && Object.keys(direct).length) {
-    return Object.fromEntries(Object.entries(direct).filter(([, value]) => {
-      const weight = Number(value)
-      return Number.isFinite(weight) && weight > 0
-    }))
+  const weights = effectiveMuscleWeights(catalogue || entry, secondaryCredit)
+  if (catalogue) return weights
+  // Existing per-exercise labels can use legacy snapshot keys missing from the body map.
+  const direct = entry?.muscleWeights || entry?.muscleSnapshot?.muscleWeights
+  for (const [slug, value] of Object.entries(direct || {})) {
+    const weight = Number(value)
+    if (!MUSCLES.includes(slug) && Number.isFinite(weight) && weight > 0) {
+      const adjusted = weight === .4 && Number.isFinite(secondaryCredit) ? Math.max(0, Math.min(1, secondaryCredit)) : weight
+      if (adjusted > 0) weights[slug] = adjusted
+    }
   }
-  return musclesOf(entry)
+  return weights
 }
 
 // Highest-weight muscle of an exercise - used for the primary/secondary badge and the
@@ -156,7 +157,7 @@ export function strengthExerciseRowsForMuscle(S, now, slug) {
     const entry = representativeEntry(entries)
     // A deleted custom exercise may have snapshots on more than one occurrence. The latest
     // metadata-bearing snapshot answers the muscle filter, without mutating either record.
-    const weight = snapshotWeights(entry)[slug]
+    const weight = snapshotWeights(entry, S.muscleSecondaryCredit)[slug]
     if (!weight) continue
     const primary = primaryMuscleOf(entry)
     seen.set(metric.id, {

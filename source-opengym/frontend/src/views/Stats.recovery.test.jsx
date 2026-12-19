@@ -318,6 +318,25 @@ describe('Stats muscle recovery view runtime', () => {
     expect(strengthMap.thresholds.at(-1)).toEqual({ at: 1, level: 4 })
   })
 
+  it('uses profile secondary credit in the rendered Balance and Fatigue views', async () => {
+    resetFixture([workout('press', BASE_NOW, [entry('0025', [set(true)])])])
+    mocks.S.muscleSecondaryCredit = .25
+    await mountStats()
+    expect(lastMap().load).toMatchObject({ chest: 1, triceps: .25 })
+    await click(viewButton('Fatigue'))
+    const baseline = lastMap().load
+    expect(baseline.triceps).toBeGreaterThan(0)
+
+    await unmountStats()
+    mocks.S.muscleSecondaryCredit = 0
+    await mountStats()
+    expect(lastMap().load.chest).toBe(1)
+    expect(lastMap().load.triceps).toBeUndefined()
+    await click(viewButton('Fatigue'))
+    expect(lastMap().load.chest).toBe(baseline.chest)
+    expect(lastMap().load.triceps).toBe(0)
+  })
+
   it('keeps zero-weight snapshots out of recovery maps and last-trained recency', async () => {
     resetFixture([workout('zero-mapped', BASE_NOW, [{
       id: 'deleted-zero-mapped',
