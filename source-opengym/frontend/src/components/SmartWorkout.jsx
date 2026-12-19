@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button } from './ui.jsx'
+import { Button, SelectField } from './ui.jsx'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { exerciseNameText, todayISO, uid } from '../lib/format.js'
@@ -15,6 +15,9 @@ import { t } from '../lib/i18n.js'
 
 const labels = { auto:'Automatic', full:'Full body', upper:'Upper body', lower:'Lower body', push:'Push', pull:'Pull', legs:'Legs', custom:'Custom muscles' }
 const Field = ({ label, children }) => <label style={{display:'grid',gap:6,minWidth:0}}><span>{t(label)}</span>{children}</label>
+const option = (value, label) => ({ value, label })
+const labelOptions = values => Object.entries(values).map(([v,l]) => option(v,t(l)))
+const exerciseOptions = (placeholder, exercises) => [option('',t(placeholder)), ...exercises.map(ex => option(ex.id,exerciseNameText(ex)))]
 const modeInput = { reps:['reps','Reps'], time:['sec','Seconds'], cardio:['min','Minutes per set'] }
 // Keep draft text separate from the valid prescription. An invalid draft never rewrites rows.
 const validNumber = (value,min,max,decimal) => value !== '' && Number.isFinite(Number(value)) &&
@@ -91,19 +94,21 @@ export default function SmartWorkout({ onStart }) {
   return <section className="card" aria-label={t('Generate smart workout')} style={{marginTop:14}}>
     <h2>{t('Generate smart workout')}</h2>
     <div style={{display:'grid',gap:12}}>
-      <Field label="Duration"><select value={customDuration ? 'custom' : prefs.minutes} onChange={e=> {
-        const custom=e.target.value==='custom'
-        setPrefs({...prefs,customDuration:custom,minutes:custom?prefs.minutes:+e.target.value});setResult(null)
-      }} style={inputStyle}>{[15,30,45,60,90].map(n=><option key={n} value={n}>{n} {t('min')}</option>)}<option value="custom">{t('Custom')}</option></select></Field>
+      <SelectField title={t('Duration')} value={customDuration ? 'custom' : prefs.minutes}
+        options={[...[15,30,45,60,90].map(n=>option(n,`${n} ${t('min')}`)),option('custom',t('Custom'))]}
+        onChange={value=>{
+          const custom=value==='custom'
+          setPrefs({...prefs,customDuration:custom,minutes:custom?prefs.minutes:value});setResult(null)
+        }} />
       {customDuration && <Field label="Custom minutes"><input style={inputStyle} type="number" min="1" max="180" step="1" aria-invalid={!durationValid} value={prefs.minutes} onChange={e=>change('minutes',e.target.value)} /></Field>}
       {!durationValid && <span role="alert">{t('Enter a duration from 1 to 180 whole minutes.')}</span>}
-      <Field label="Training focus"><select style={inputStyle} value={prefs.focus} onChange={e=>change('focus',e.target.value)}>{Object.entries(labels).map(([v,l])=><option key={v} value={v}>{t(l)}</option>)}</select></Field>
+      <SelectField title={t('Training focus')} value={prefs.focus} options={labelOptions(labels)} onChange={v=>change('focus',v)} />
       <details><summary style={{minHeight:44}}>{t('More options')}</summary><div style={{display:'grid',gap:12}}>
-        <Field label="Training goal"><select style={inputStyle} value={prefs.goal} onChange={e=>change('goal',e.target.value)}>{Object.entries({general:'General fitness',growth:'Muscle growth',strength:'Strength',endurance:'Endurance'}).map(([v,l])=><option key={v} value={v}>{t(l)}</option>)}</select></Field>
-        <Field label="Exercise selection"><select style={inputStyle} value={prefs.selection} onChange={e=>change('selection',e.target.value)}>{Object.entries({history:'Previously performed only',new:'Include new exercises',favorites:'Favorites only'}).map(([v,l])=><option key={v} value={v}>{t(l)}</option>)}</select></Field>
-        {!!S.equipProfiles?.length && <Field label="Equipment"><select style={inputStyle} value={prefs.profileId} onChange={e=>change('profileId',e.target.value)}><option value="">{t('Current equipment profile')}</option>{S.equipProfiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
+        <SelectField title={t('Training goal')} value={prefs.goal} options={labelOptions({general:'General fitness',growth:'Muscle growth',strength:'Strength',endurance:'Endurance'})} onChange={v=>change('goal',v)} />
+        <SelectField title={t('Exercise selection')} value={prefs.selection} options={labelOptions({history:'Previously performed only',new:'Include new exercises',favorites:'Favorites only'})} onChange={v=>change('selection',v)} />
+        {!!S.equipProfiles?.length && <SelectField title={t('Equipment')} value={prefs.profileId} options={[option('',t('Current equipment profile')),...S.equipProfiles.map(p=>option(p.id,p.name))]} onChange={v=>change('profileId',v)} />}
         <Field label="Search exercises to exclude"><input style={inputStyle} value={query} onChange={e=>{setQuery(e.target.value);setExclude('')}} /></Field>
-        {query.trim().length>=2 && <Field label="Exercise to exclude"><select style={inputStyle} value={exclude} onChange={e=>setExclude(e.target.value)}><option value="">{t('Select exercise')}</option>{catalogue.filter(ex=>!prefs.excludedExercises.includes(ex.id) && exerciseNameText(ex).toLowerCase().includes(query.trim().toLowerCase())).slice(0,30).map(ex=><option key={ex.id} value={ex.id}>{exerciseNameText(ex)}</option>)}</select></Field>}
+        {query.trim().length>=2 && <SelectField title={t('Exercise to exclude')} value={exclude} options={exerciseOptions('Select exercise',catalogue.filter(ex=>!prefs.excludedExercises.includes(ex.id) && exerciseNameText(ex).toLowerCase().includes(query.trim().toLowerCase())).slice(0,30))} onChange={setExclude} />}
         {exclude && <Button onClick={()=>{change('excludedExercises',toggle(prefs.excludedExercises,exclude));setExclude('')}}>{t('Exclude exercise')}</Button>}
         {excluded.map(ex=><Button key={ex.id} onClick={()=>change('excludedExercises',toggle(prefs.excludedExercises,ex.id))}>{t('Allow {0}',exerciseNameText(ex))}</Button>)}
       </div></details>
@@ -134,11 +139,11 @@ export default function SmartWorkout({ onStart }) {
             <Button disabled={!i} onClick={()=>move(i,i-1)}>{t('Move up')}</Button><Button disabled={i===rows.length-1} onClick={()=>move(i,i+1)}>{t('Move down')}</Button>
             <Button onClick={()=>{clearFields(row.id);put(rows.filter((_,j)=>i!==j))}}>{t('Remove')}</Button>
           </div>
-          {!!available.length && <Field label="Swap exercise"><select style={inputStyle} value="" onChange={e=>{const replacement=addRow(e.target.value);if(replacement) {clearFields(row.id);transform(i,()=>({...replacement,locked:row.locked}))}}}><option value="">{t('Choose replacement')}</option>{available.map(ex=><option key={ex.id} value={ex.id}>{exerciseNameText(ex)}</option>)}</select></Field>}
+          {!!available.length && <SelectField title={t('Swap exercise')} value="" options={exerciseOptions('Choose replacement',available)} onChange={v=>{const replacement=addRow(v);if(replacement) {clearFields(row.id);transform(i,()=>({...replacement,locked:row.locked}))}}} />}
         </div>
       })}
       {!!Object.keys(contributions).length && <p className="muted">{t('Estimated effective sets')}: {Object.entries(contributions).sort((a,b)=>b[1]-a[1]).map(([m,n])=>t(MUSCLE_NAME[m]||m)+': '+Number(n.toFixed(1))).join(' · ')}</p>}
-      {!!available.length && <><Field label="Add exercise"><select style={inputStyle} value={add} onChange={e=>setAdd(e.target.value)}><option value="">{t('Choose exercise')}</option>{available.map(ex=><option key={ex.id} value={ex.id}>{exerciseNameText(ex)}</option>)}</select></Field><Button disabled={!add||chosen.has(add)} onClick={()=>{const row=addRow(add);if(row) put([...rows,row]);setAdd('')}}>{t('Add exercise')}</Button></>}
+      {!!available.length && <><SelectField title={t('Add exercise')} value={add} options={exerciseOptions('Choose exercise',available)} onChange={setAdd} /><Button disabled={!add||chosen.has(add)} onClick={()=>{const row=addRow(add);if(row) put([...rows,row]);setAdd('')}}>{t('Add exercise')}</Button></>}
       <Button disabled={invalid} onClick={()=>generate(generation+1,rows.filter(r=>r.locked))}>{t('Regenerate')}</Button>
       {!!rows.length && <><Button onClick={save} disabled={invalid}>{t('Save as new routine')}</Button><Button variant="primary" disabled={invalid} onClick={()=>onStart(title,rows,result.focus,result.focus==='custom' ? prefs.muscles : undefined,result.budget,prefs.goal,result.context.constraints)}>{t('Start smart workout')}</Button></>}
     </div>}

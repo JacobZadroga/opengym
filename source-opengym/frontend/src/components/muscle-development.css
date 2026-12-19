@@ -1,6 +1,6 @@
 .muscle-development .muscle-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-.muscle-development .muscle-controls label { display:grid; gap:4px; min-width:0; color:var(--sub); font-size:.85rem; }
-.muscle-development select,.muscle-development input[type=date],.muscle-values button {
+.muscle-development .muscle-controls label { display:grid; gap:4px; min-width:0; color:var(--label-2); font-size:.875rem; }
+.muscle-development input[type=date],.muscle-values button {
   width:100%; min-height:44px; min-width:0; color:inherit; font:inherit; font-size:16px; background:transparent;
   border:var(--hair) solid var(--sep); border-radius:8px; padding:6px 8px;
 }

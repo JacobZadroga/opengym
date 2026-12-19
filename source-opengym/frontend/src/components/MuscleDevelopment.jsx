@@ -10,7 +10,7 @@ import { todayISO, fmtDate, fmtNum } from '../lib/format.js'
 import { LB_TO_KG } from '../lib/recovery.js'
 import { t } from '../lib/i18n.js'
 import { workoutDetailSheet } from '../sheets.jsx'
-import { Button } from './ui.jsx'
+import { Button, SelectField } from './ui.jsx'
 import BodyMap, { BodyMapLegend } from './BodyMap.jsx'
 import LineChart from './LineChart.jsx'
 import './muscle-development.css'
@@ -138,8 +138,9 @@ export default function MuscleDevelopment({ S }) {
   return <section className="card muscle-development" aria-label={t('Muscle development')}>
     <h2>{t('Muscle development')}</h2>
     <div className="muscle-controls">
-      <label>{t('Reporting period')}<select value={window} onChange={e => setWindow(e.target.value)}>{WINDOWS.map(([key, name]) => <option key={key} value={key}>{t(name)}</option>)}</select></label>
-      <label>{t('Visualization')}<select value={mode} onChange={e => { const value = e.target.value; useStore.getState().update(s => { s.muscleDevelopmentMode = value }) }}>{Object.entries(MODES).map(([key, [name]]) => <option key={key} value={key}>{t(name)}</option>)}</select></label>
+      <SelectField title={t('Reporting period')} value={window} options={WINDOWS.map(([value,name]) => ({value,label:t(name)}))} onChange={setWindow} />
+      <SelectField title={t('Visualization')} value={mode} options={Object.entries(MODES).map(([value,[name]]) => ({value,label:t(name)}))}
+        onChange={value => useStore.getState().update(s => { s.muscleDevelopmentMode = value })} />
       {window === 'custom' && <><label>{t('From')}<input type="date" value={from} max={through || today} onChange={e => setFrom(e.target.value)} /></label><label>{t('Through')}<input type="date" value={through} min={from} max={today} onChange={e => setThrough(e.target.value)} /></label></>}
     </div>
     {!valid ? <p role="status">{t('Choose a valid date range ending today or earlier.')}</p> : <>

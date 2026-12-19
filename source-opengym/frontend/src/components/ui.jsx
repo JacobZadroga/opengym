@@ -350,7 +350,31 @@ export function SelectRow({ icon, iconTint, title, value, options, onChange, she
   )
 }
 
-function SelectSheet({ title, value, options, onChange, search, close }) {
+
+// Compact form field that uses the same themed picker sheet as SelectRow.
+export function SelectField({ title, value, options, onChange }) {
+  const current = options.find(option => option.value === value)
+  return <div className="select-field">
+    <span className="select-field-title">{title}</span>
+    <button type="button" className="select-field-trigger" aria-haspopup="dialog"
+      aria-label={current ? `${title}: ${current.label}` : title}
+      onClick={() => {
+        const { openSheet } = require_ui()
+        openSheet(close => <SelectSheet title={title} value={value} options={options} onChange={onChange} close={close} field />)
+      }}>
+      <span>{current?.label ?? value}</span><Icon name="chevronDown" />
+    </button>
+  </div>
+}
+
+function SelectSheet({ title, value, options, onChange, search, close, field = false }) {
+  const fieldRef = useRef(null)
+  useEffect(() => {
+    if (!field) return
+    const trigger = document.activeElement
+    fieldRef.current?.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll:true })
+    return () => { if (trigger?.isConnected) trigger.focus({ preventScroll:true }) }
+  }, [field])
   const [query, setQuery] = useState('')
   const inputRef = useRef(null)
   const firstVisibleRef = useRef(null)
@@ -415,8 +439,7 @@ function SelectSheet({ title, value, options, onChange, search, close }) {
     return () => cancel(frame)
   }, [query, visible.length])
 
-  return (
-    <>
+  const contents = <>
       <h3>{title}</h3>
       {search && <div className="picker-search">
         <SearchField value={query} onChange={e => setQuery(e.target.value)} onInput={e => setQuery(e.target.value)}
@@ -424,7 +447,7 @@ function SelectSheet({ title, value, options, onChange, search, close }) {
       </div>}
       <div className="sect-b">
         {visible.map((o, index) => (
-          <button key={o.value} ref={index === 0 ? firstVisibleRef : undefined} className="lrow tap" onClick={() => { close(); onChange(o.value) }}>
+          <button key={o.value} type="button" aria-pressed={o.value === value} ref={index === 0 ? firstVisibleRef : undefined} className="lrow tap" onClick={() => { close(); onChange(o.value) }}>
             <span className="lrow-m"><span className="lrow-t">{o.label}</span>
               {o.subtitle && <span className="lrow-s">{o.subtitle}</span>}</span>
             {o.value === value && <Icon name="check" className="lrow-k" />}
@@ -436,7 +459,9 @@ function SelectSheet({ title, value, options, onChange, search, close }) {
       </div>
       <div style={{ height: 8 }} />
     </>
-  )
+  return field ? <div role="dialog" aria-label={title} ref={fieldRef} onKeyDown={event => {
+    if(event.key === 'Escape') { event.stopPropagation(); close() }
+  }}>{contents}<Button onClick={close}>{t('Cancel')}</Button></div> : contents
 }
 
 /** Multi-select row for additive exercise metadata. The sheet mirrors selection locally so

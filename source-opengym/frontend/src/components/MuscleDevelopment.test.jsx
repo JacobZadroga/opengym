@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import MuscleDevelopment from './MuscleDevelopment.jsx'
+import { bindUI } from './ui.jsx'
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), fatigueOptions: vi.fn() }))
 vi.mock('../store/useStore.js', () => ({ useStore: { getState: () => ({ update: mocks.update }) } }))
@@ -19,27 +20,39 @@ vi.mock('../lib/muscle-intelligence.js', async importOriginal => {
 })
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
-let host, root
+let host, root, sheetHost, sheetRoot
 const state = { workouts: [], unit: 'lb', bodyweight: [], muscleExcluded: [] }
 beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
+  sheetHost = document.createElement('div')
+  document.body.appendChild(sheetHost)
+  sheetRoot = createRoot(sheetHost)
+  bindUI({ getState: () => ({ openSheet(render) {
+    sheetRoot.render(render(() => sheetRoot.render(null)))
+  } }) })
   mocks.update.mockReset()
   mocks.fatigueOptions.mockClear()
 })
 afterEach(() => {
-  act(() => root.unmount())
+  act(() => { root.unmount(); sheetRoot.unmount() })
+  sheetHost.remove()
   host.remove()
 })
-const choose = (select, value) => act(() => {
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
-})
+const choose = (title, label) => {
+  const trigger = [...host.querySelectorAll('button[aria-haspopup="dialog"]')].find(b => b.getAttribute('aria-label').startsWith(title + ':'))
+  act(() => trigger.click())
+  const sheet = sheetHost.querySelector('[role=dialog]')
+  expect(sheet.getAttribute('aria-label')).toBe(title)
+  const choice = [...sheet.querySelectorAll('button')].find(b => b.textContent === label)
+  act(() => choice.click())
+  expect(sheetHost.querySelector('[role=dialog]')).toBeNull()
+}
 
 it('shows a profile when a muscle is tapped and gives a useful sparse-data state', () => {
   act(() => root.render(<MuscleDevelopment S={state} />))
-  act(() => host.querySelector('button').click())
+  act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Map: Chest').click())
   const profile = host.querySelector('[aria-label="Muscle profile"]')
   expect(profile.textContent).toContain('Chest')
   expect(profile.textContent).toContain('No completed working sets in this period.')
@@ -52,18 +65,18 @@ it('shows a profile when a muscle is tapped and gives a useful sparse-data state
 
 it('saves the visualization preference and exposes custom dates', () => {
   act(() => root.render(<MuscleDevelopment S={state} />))
-  const [period, mode] = host.querySelectorAll('select')
-  choose(mode, 'strength')
+  expect(host.querySelectorAll('select')).toHaveLength(0)
+  choose('Visualization', 'Strength progression')
   const copy = { ...state }
   mocks.update.mock.calls.at(-1)[0](copy)
   expect(copy.muscleDevelopmentMode).toBe('strength')
-  choose(period, 'custom')
+  choose('Reporting period', 'Custom')
   expect(host.querySelectorAll('input[type=date]')).toHaveLength(2)
 })
 
 
 function setDates(fromValue, throughValue) {
-  choose(host.querySelector('select'), 'custom')
+  if (!host.querySelector('input[type=date]')) choose('Reporting period', 'Custom')
   const [from, through] = host.querySelectorAll('input[type=date]')
   for (const [input, value] of [[from, fromValue], [through, throughValue]]) {
     act(() => {
