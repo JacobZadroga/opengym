@@ -570,7 +570,7 @@ export default function RoutineEdit() {
     {/* Coverage of the routine as planned, so a gap shows up while you're building it
         rather than after a month of training around it. */}
     {r.ex.length > 0 && (() => {
-      const load = loadOfRoutine(r)
+      const load = loadOfRoutine(r, Object.fromEntries((S.customEx || []).map(ex => [ex.id, ex])), S.muscleSecondaryCredit)
       const { worked } = rankOf(load)
       return <div className="card" style={{ marginTop: 12 }}>
         <h2>{t('What this session hits')}</h2>

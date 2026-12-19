@@ -41,12 +41,45 @@ test('goals use suitable reps without overriding disabled progression',()=>{
   expect(endurance.target.reps).toBe(15)
 })
 
-test('zero-weight secondary mapping does not exclude eligible primary training',()=>{
+test('zero-weight secondary mapping still respects anatomical exclusions',()=>{
   const blocked={...state,muscleExcluded:['biceps'],muscleSecondaryCredit:0}
-  expect(generateSmartWorkout(prepareSmartContext(blocked,date)).rows.map(r=>r.id)).toEqual([row.id])
+  expect(generateSmartWorkout(prepareSmartContext(blocked,date)).rows.map(r=>r.id)).toEqual([])
 })
 
 test('an automatic focus without a feasible pair falls back to full body',()=>{
   const ctx=prepareSmartContext(state,date,{minutes:1})
   expect(generateSmartWorkout(ctx).focus).toBe('full')
+})
+
+test.each(['', '  ', 0, -1, 181, 1.5, 'abc', Infinity, NaN])('rejects invalid duration %s rather than substituting a budget',minutes=>{
+  const ctx=prepareSmartContext(state,date,{minutes})
+  expect(generateSmartWorkout(ctx)).toMatchObject({invalidDuration:true,rows:[],budget:0})
+})
+
+test('rest-only edits preserve exactly the recommendation, rows and original plan snapshot',()=>{
+  const original={ id:row.id, target:{id:row.id,sets:2,reps:12,repsMin:8,rowReps:[12,10],weight:50},
+    planned:{sets:2,reps:10,repsMin:8,weight:45}, plan:{policy:'triple',kind:'up',why:['Previous target reached']},
+    sets:[{r:12,w:50,done:false},{r:10,w:47,done:false}]}
+  const rest=editSmartRow(original,{restSec:80},state)
+  expect(rest.plan).toBe(original.plan)
+  expect(rest.planned).toBe(original.planned)
+  expect(rest.sets).toBe(original.sets)
+  expect(rest.target.rowReps).toEqual([12,10])
+  const revised=editSmartRow(rest,{sets:3,reps:8,weight:45},state)
+  expect(revised.plan).toMatchObject({policy:'triple',kind:'hold'})
+  expect(revised.target.rowReps).toBeUndefined()
+  expect(revised.planned).toMatchObject({sets:3,reps:8,weight:45})
+  expect(revised.planned.repsMin).toBeUndefined()
+  expect(revised.sets).toHaveLength(3)
+  expect(revised.sets.every(s=>s.r===8 && s.w===45 && !s.done)).toBe(true)
+})
+
+test('regeneration preserves a compatible lock, never one that is now excluded', () => {
+  const previous = prepareSmartContext(state, date, { minutes: 30 })
+  const locked = generateSmartWorkout(previous).rows[0]
+  expect(generateSmartWorkout(previous, { generation: 2, locked: [locked] }).rows[0]).toEqual(locked)
+  const changed = prepareSmartContext(state, date, { minutes: 30, excludedExercises: [locked.id] })
+  expect(generateSmartWorkout(changed, { generation: 2, locked: [locked] })).toMatchObject({
+    rows: [], incompatibleLocks: 1,
+  })
 })

@@ -1,6 +1,6 @@
 import { EXIDX, isAssisted } from './exercises.js'
 import { workoutAt } from './history.js'
-import { MUSCLES, musclesOf } from './muscles.js'
+import { MUSCLES, effectiveMuscleWeights } from './muscles.js'
 import { isWarmupRow, dropsOf, isSideSet } from './workout-model.js'
 import { estimate1RM, REP_CAP } from './onerm.js'
 import { rirOf, HARD_RIR } from './effort.js'
@@ -9,7 +9,7 @@ import { rirOf, HARD_RIR } from './effort.js'
 // tracks sets near failure (~5-30 reps), while tonnage overweights heavy compounds
 // (a 250x7 leg press counts ~50x a 5x12 fly for a comparable growth stimulus).
 // One full session on a muscle (~8 hard sets, the per-session growth plateau)
-// scores 1.0 raw unit; secondary movers count 0.4 via musclesOf weights.
+// scores 1.0 raw unit; secondary movers use the configured credit (0.4 by default).
 export const FATIGUE_SETS_PER_UNIT = 8
 // Per-session cap per muscle: beyond ~10-12 sets the growth response plateaus,
 // so extra junk volume must not extend the red tail linearly.
@@ -268,7 +268,7 @@ function sessionEffSets(workout, anchors, opts = {}) {
   }
   for (const entry of workout?.entries || []) {
     const ex = exerciseFor(entry)
-    const weights = opts.muscleWeightsFor ? opts.muscleWeightsFor(ex, entry) : musclesOf(ex)
+    const weights = opts.muscleWeightsFor ? opts.muscleWeightsFor(ex, entry) : effectiveMuscleWeights(ex, opts.secondaryCredit)
     for (const set of entry.sets || []) {
       score(set, set, entry, weights)
       // Drop-set drops carry their own load against the same anchor - extra work at
@@ -434,7 +434,7 @@ function fatigueValue(events, now, slug) {
  *
  * Stimulus time is history.js `workoutAt`: `workout.start`, falling back to the workout date
  * `workout.d` read as local noon. Each completed
- * set contributes the exercise's `musclesOf` weights in quality-weighted effective-set units
+ * set contributes the exercise's configured muscle weights in quality-weighted effective-set units
  * (logged RIR first, Epley-inverse estimate against the 90-day rolling best second, full
  * credit when intensity is unknowable); a full session of ~8 hard sets scores 1.0, scaled by
  * the acute:chronic gain (recent weekly rate vs 28-day exposure, novice prior of 4 sets/week,
@@ -481,7 +481,7 @@ export function strengthOf(workouts, now, opts = {}) {
     if (!Number.isFinite(timestamp)) continue
     for (const entry of workout.entries || []) {
       if (!(entry.sets || []).some(set => set?.done === true && !isWarmupRow(set))) continue
-      for (const slug of Object.keys(musclesOf(exerciseFor(entry)))) {
+      for (const slug of Object.keys(effectiveMuscleWeights(exerciseFor(entry), opts.secondaryCredit))) {
         if (Object.prototype.hasOwnProperty.call(MUSCLES_BY_SLUG, slug) && timestamp > latest[slug]) {
           latest[slug] = timestamp
         }

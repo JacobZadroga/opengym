@@ -68,3 +68,17 @@ describe('BodyMap interaction semantics', () => {
     expect(container.querySelector('.hm-legend').getAttribute('aria-label')).toBe('Less More')
   })
 })
+
+it('keeps improvement, decline, steady and missing distinct, with signed accessible values', async () => {
+  await renderMap({
+    onMuscle: vi.fn(),
+    signed: { chest: 7, biceps: -7, triceps: 0, deltoids: null },
+    valueLabels: { chest: 'Chest: +7%', biceps: 'Biceps: −7%', triceps: 'Triceps: 0%', deltoids: 'Shoulders: Not enough data' },
+  })
+  expect(container.querySelector('[aria-label="Chest: +7%"]').classList.contains('bm-up')).toBe(true)
+  expect(container.querySelector('[aria-label="Chest: +7%"]').classList.contains('l4')).toBe(true)
+  expect(container.querySelector('[aria-label="Biceps: −7%"]').classList.contains('bm-down')).toBe(true)
+  expect(container.querySelector('[aria-label="Biceps: −7%"]').classList.contains('l4')).toBe(true)
+  expect(container.querySelector('[aria-label="Triceps: 0%"]').classList.contains('bm-steady')).toBe(true)
+  expect(container.querySelector('[aria-label="Shoulders: Not enough data"]').classList.contains('bm-missing')).toBe(true)
+})

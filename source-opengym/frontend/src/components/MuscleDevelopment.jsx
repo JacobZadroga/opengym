@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
-import { exAvailable } from '../lib/equipment.js'
-import { EXIDX } from '../lib/exercises.js'
+import { eligibility } from '../lib/exercise-eligibility.js'
+import { EXIDX, allExercises } from '../lib/exercises.js'
 import { MUSCLES, MUSCLE_NAME } from '../lib/muscles.js'
-import { buildMuscleHistory, summarizeMuscles, muscleIntelligence, muscleBaselines } from '../lib/muscle-intelligence.js'
+import { buildMuscleHistory, summarizeMuscles, muscleIntelligence, muscleBaselines, muscleCredits } from '../lib/muscle-intelligence.js'
 import { musclePerformance, muscleActivity } from '../lib/muscle-performance.js'
 import { todayISO, fmtDate, fmtNum } from '../lib/format.js'
 import { LB_TO_KG } from '../lib/recovery.js'
@@ -25,7 +25,11 @@ const MODES = {
 }
 const WINDOWS = [['1', 'Today'], ['7', 'Last 7 days'], ['14', 'Last 14 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['custom', 'Custom']]
 const DAY = 86400000
-const latestBodyweight = entries => (entries || []).reduce((last, row) => row.w > 0 && (!last || row.d > last.d) ? row : last, null)?.w
+const latestBodyweight = (entries, endDate) => (entries || []).reduce((last, row) => {
+  if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(row.d) || row.d > endDate || !Number.isFinite(Number(row.w)) || !(Number(row.w) > 0)) return last
+  if (!last || row.d > last.d || (row.d === last.d && (row.t || 0) >= (last.t || 0))) return row
+  return last
+}, null)?.w
 const dateMs = d => Date.parse(d + 'T12:00:00')
 const formatted = x => fmtNum(Math.round(x * 10) / 10)
 const iso = ms => new Date(ms).toISOString().slice(0, 10)
@@ -74,7 +78,7 @@ function Profile({ slug, data, performance, activity, state, excluded, onExclude
           {r.secondarySets > 0 ? ` · ${pct(r.secondary / r.secondarySets * 100)} ${t('secondary credit')}` : ''}
         </li>)}</ul>
       </details>)}</>}
-    {!!candidates.length && <><h4>{t('Familiar exercises')}</h4><ul>{candidates.map(ex => <li key={ex.id}>{ex.n}
+    {!!candidates.length && <><h4>{t('Recommended exercises')}</h4><ul>{candidates.map(ex => <li key={ex.id}>{ex.n}
       {canAdd(ex) && <Button size="sm" onClick={() => add(ex)}>{t('Add to current workout')}</Button>}
     </li>)}</ul></>}
     {!!workouts.length && <><h4>{t('Recent contributing workouts')}</h4>
@@ -96,7 +100,7 @@ export default function MuscleDevelopment({ S }) {
   const mode = Object.hasOwn(MODES, S.muscleDevelopmentMode) ? S.muscleDevelopmentMode : 'effective'
   const history = useMemo(() => buildMuscleHistory({ workouts: S.workouts, catalogue: EXIDX, date: today, secondaryCredit: S.muscleSecondaryCredit }), [S.workouts, today, S.muscleSecondaryCredit])
   const asOf = useMemo(() => endDate === today ? history : buildMuscleHistory({ workouts: S.workouts, catalogue: EXIDX, date: endDate, secondaryCredit: S.muscleSecondaryCredit }), [history, endDate, today, S.workouts, S.muscleSecondaryCredit])
-  const settings = useMemo(() => ({ excludedMuscles: S.muscleExcluded, now: endDate === today ? Date.now() : dateMs(endDate) + DAY / 2 - 1, unit: S.unit, bodyweightKg: latestBodyweight(S.bodyweight) * (S.unit === 'lb' ? LB_TO_KG : 1) || undefined }), [S.muscleExcluded, S.unit, S.bodyweight, endDate, today])
+  const settings = useMemo(() => ({ excludedMuscles: S.muscleExcluded, now: endDate === today ? Date.now() : dateMs(endDate) + DAY / 2 - 1, unit: S.unit, bodyweightKg: latestBodyweight(S.bodyweight, endDate) * (S.unit === 'lb' ? LB_TO_KG : 1) || undefined }), [S.muscleExcluded, S.unit, S.bodyweight, endDate, today])
   const score = useMemo(() => muscleIntelligence(asOf, settings), [asOf, settings])
   const ranges = useMemo(() => ({ startDate, endDate, excludeActive: true }), [startDate, endDate])
   const summary = useMemo(() => summarizeMuscles(history, ranges), [history, ranges])
@@ -110,25 +114,27 @@ export default function MuscleDevelopment({ S }) {
     const d = { ...summary[slug], slug, expected, lastDate: trained, relative: expected ? summary[slug].effective / expected * 100 : null, fatigue: trained ? score[slug].fatigue * 100 : null, recency: summary[slug]?.daysSince ?? null, strength: performance[slug].change }
     return d
   })
-  const load = Object.fromEntries(rows.map(d => [d.slug, mode === 'strength' ? Math.abs(d.strength || 0) : d[mode] || 0]))
+  const load = Object.fromEntries(rows.map(d => [d.slug, d[mode] || 0]))
+  const signed = mode === 'strength' ? Object.fromEntries(rows.map(d => [d.slug, d.strength])) : undefined
   const excluded = S.muscleExcluded || []
   const candidatesByMuscle = useMemo(() => {
     const list = Object.fromEntries(MUSCLES.map(m => [m, []]))
-    for (const [id, ex] of asOf.exerciseHistory) {
-      const catalogue = EXIDX[id]
-      if (!catalogue || !exAvailable(S, catalogue)) continue
-      const primary = new Set()
-      for (const r of ex.records) for (const [slug, credit] of Object.entries(r.contributions)) if (credit.direct > 0) primary.add(slug)
-      for (const slug of primary) list[slug].push({ ...catalogue, lastDate: ex.lastDate })
+    const eligible = eligibility({ state: S, history })
+    for (const exercise of allExercises(S)) {
+      if (!eligible(exercise)) continue
+      const credits = muscleCredits(exercise, 1)
+      for (const [slug, weight] of Object.entries(credits)) {
+        if (weight.primary > 0) list[slug]?.push({ ...exercise, lastDate: history.exerciseHistory.get(exercise.id)?.lastDate ?? '' })
+      }
     }
     for (const slug of MUSCLES) list[slug] = list[slug].sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.id.localeCompare(b.id)).slice(0, 3)
     return list
-  }, [asOf, S.equipFilterOn, S.equipProfiles, S.activeEquipId])
-  const canAdd = ex => S.active && !S.active.editingWorkoutId && !S.active.backfill && !S.active.entries.some(e => e.id === ex.id)
+  }, [history, S])
+  const canAdd = () => S.active && !S.active.editingWorkoutId && !S.active.backfill
   const add = ex => navigate('/workout?suggestedExercise=' + encodeURIComponent(ex.id))
   const toggleExclude = slug => useStore.getState().update(s => { s.muscleExcluded = (s.muscleExcluded || []).includes(slug) ? s.muscleExcluded.filter(x => x !== slug) : [...(s.muscleExcluded || []), slug] })
   const attention = Object.entries(score).filter(([slug, d]) => d.neglected && !excluded.includes(slug)).sort(([, a], [, b]) => b.priority - a.priority).slice(0, 5)
-  const label = d => d[mode] == null ? t('Not enough data') : mode === 'strength' ? change(d[mode]) : mode === 'fatigue' || mode === 'relative' ? pct(d[mode]) : mode === 'recency' ? t('{0} days', d[mode]) : t('{0} sets', formatted(d[mode]))
+  const label = d => d[mode] == null ? t('Not enough data') : mode === 'strength' ? change(Math.abs(d[mode]) < .05 ? 0 : d[mode]) : mode === 'fatigue' || mode === 'relative' ? pct(d[mode]) : mode === 'recency' ? t('{0} days', d[mode]) : t('{0} sets', formatted(d[mode]))
   return <section className="card muscle-development" aria-label={t('Muscle development')}>
     <h2>{t('Muscle development')}</h2>
     <div className="muscle-controls">
@@ -137,10 +143,13 @@ export default function MuscleDevelopment({ S }) {
       {window === 'custom' && <><label>{t('From')}<input type="date" value={from} max={through || today} onChange={e => setFrom(e.target.value)} /></label><label>{t('Through')}<input type="date" value={through} min={from} max={today} onChange={e => setThrough(e.target.value)} /></label></>}
     </div>
     {!valid ? <p role="status">{t('Choose a valid date range ending today or earlier.')}</p> : <>
-      <p className="muted small">{t(MODES[mode][1])}{mode === 'strength' ? `. ${t('Darker means a larger change in either direction.')}` : ''}.</p>
-      <BodyMap className="tappable" load={load} body={S.body} selected={picked} onMuscle={setPicked} />
-      <BodyMapLegend />
-      <p className="muted small">{t('Unshaded means zero or insufficient data. Open the list for exact values.')}</p>
+      <p className="muted small">{t(MODES[mode][1])}</p>
+      <BodyMap className="tappable" load={load} signed={signed} valueLabels={signed && Object.fromEntries(rows.map(d => [d.slug, `${t(MUSCLE_NAME[d.slug])}: ${label(d)}`]))} body={S.body} selected={picked} onMuscle={setPicked} />
+      {signed ? <div className="muscle-direction-legend" aria-label={t('Strength progression legend')}>
+        {Object.entries({ down: 'Decreased', steady: 'Steady', up: 'Improved', missing: 'Not enough data' }).map(([direction, name]) =>
+          <span key={direction}><i aria-hidden="true" className={`bm-${direction}`} />{t(name)}</span>)}
+      </div> : <><BodyMapLegend />
+        <p className="muted small">{t('Unshaded means zero or insufficient data. Open the list for exact values.')}</p></>}
       <details><summary>{t('Muscle values')}</summary><div className="muscle-values">
         {rows.map(d => <button key={d.slug} type="button" aria-pressed={picked === d.slug} onClick={() => setPicked(d.slug)}><span>{t(MUSCLE_NAME[d.slug])}</span><strong>{label(d)}</strong></button>)}
       </div></details>

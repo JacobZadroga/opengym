@@ -18,3 +18,28 @@ test('superset rests once per round and ordinary transitions are counted once',(
 test('timed rows use duration rather than repetitions',()=>{
   expect(estimateWorkoutSeconds([{setupSeconds:0,target:{restSec:0},sets:[{min:2},{sec:30}]}])).toBe(150)
 })
+
+test('an identical mixed plan times the same logged set by set, in batches, or all at the end',()=>{
+  const plan=[
+    {sg:'A',setupSeconds:60,target:{sgRest:100,warmupRestSec:45},sets:[{r:6,phase:'warmup'},{r:8},{r:8}]},
+    {sg:'A',setupSeconds:40,target:{sgRest:100},sets:[{sec:30},{sec:30}]},
+    {setupSeconds:15,target:{restSec:80},sets:[{sec:25,side:'L'},{sec:25,side:'R'}]},
+    {setupSeconds:10,sets:[{min:3}]},
+  ]
+  const expected=estimateWorkoutSeconds(plan)
+  const scenarios=[
+    [[100,180,240],[160,220],[300,330],[600]],
+    [[275,276,277],[278,279],[380,381],[580]],
+    [[801,802,803],[804,805],[806,807],[808]],
+  ]
+  const stamp=(rows,times)=>rows.map((row,i)=>({...row,start:times[i][0],
+    sets:row.sets.map((set,j)=>({...set,done:true,loggedAt:times[i][j],completedAt:times[i][j],updatedAt:times[i][j]+1}))}))
+  expect(expected).toBeGreaterThan(500)
+  for(const times of scenarios) expect(estimateWorkoutSeconds(stamp(plan,times))).toBe(expected)
+})
+
+test('a generator row with no custom rest uses the same global rest fallback as active logging',()=>{
+  const row={setupSeconds:0,target:{restSec:0},sets:[{r:10},{r:10}]}
+  expect(estimateWorkoutSeconds([{...row,defaultRestSec:0}])).toBe(80)
+  expect(estimateWorkoutSeconds([{...row,defaultRestSec:90}])).toBe(170)
+})

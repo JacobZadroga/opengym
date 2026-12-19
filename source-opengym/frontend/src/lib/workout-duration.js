@@ -32,7 +32,8 @@ export function estimateWorkoutSeconds(rows = []) {
         if (actual.length === 2) total += 10
         const next = reps[j][round + 1]
         if (round + 1 < rounds) rest = Math.max(rest, set.side === 'L' && next?.side === 'R' ? 10 : nonnegative(
-          set.restSec ?? (isWarmupRow(set) && next && isWarmupRow(next) ? row.target?.warmupRestSec : undefined) ?? row.target?.restSec, 90))
+          (set.restSec > 0 ? set.restSec : undefined) ?? (isWarmupRow(set) && next && isWarmupRow(next) ? row.target?.warmupRestSec : undefined) ??
+          (row.defaultRestSec != null ? row.target?.restSec || row.defaultRestSec : row.target?.restSec), 90))
       }
       total += round + 1 < rounds ? (groupRest ?? rest) : 0
     }

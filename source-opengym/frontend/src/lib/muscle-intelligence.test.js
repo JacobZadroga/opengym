@@ -79,3 +79,40 @@ describe('personal baselines and priority', () => {
     expect(b.calves.priority).toBeLessThanOrEqual(60)
   })
 })
+
+describe('baseline confidence after a training break', () => {
+  const previousWeeks = (lastDay) => Array.from({ length: 8 }, (_, i) =>
+    workout('previous-' + i, since(lastDay + i * 7), entry('p', 5)))
+  it.each([[7, 1], [14, 42 / 45.5], [28, 28 / 45.5], [56, 0]])(
+    'adapts to %i days off without imputing zero sets', (days, confidence) => {
+      const h = history(previousWeeks(days))
+      const b = muscleBaselines(h).chest
+      expect(b.confidence).toBeCloseTo(confidence)
+      expect(b.inactiveDays).toBe(days)
+      if (confidence > 0) expect(b.expected).toBe(10)
+      else expect(b.expected).toBeNull()
+      if (days >= 28) expect(muscleIntelligence(h).chest.neglected).toBe(false)
+    },
+  )
+  it('rebuilds confidence across recorded post-break weeks rather than after one workout', () => {
+    const old = previousWeeks(42)
+    const scores = [[0], [0, 7], [0, 7, 14]].map(days => muscleBaselines(history([
+      ...old, ...days.map(day => workout('return-' + day, since(day), entry('r', 3))),
+    ])).chest)
+    expect(scores[0].resuming).toBe(true)
+    expect(scores[0].confidence).toBeLessThan(scores[1].confidence)
+    expect(scores[1].confidence).toBeLessThan(scores[2].confidence)
+    expect(scores[2].resuming).toBe(false)
+    expect(scores[2].confidence).toBe(1)
+    expect(muscleBaselines(history([
+      ...previousWeeks(56), workout('return', date, entry('r', 3)),
+    ])).chest.confidence).toBeCloseTo(1 / 3)
+  })
+  it('learns irregular schedules and does not use future or in-progress records to erase a break', () => {
+    const workouts = [17, 30, 45, 56, 70, 83].map(d => workout(d, since(d), entry('p', 5)))
+    expect(muscleBaselines(history(workouts)).chest.confidence).toBe(1)
+    const paused = history(previousWeeks(28), { activeWorkout: workout('live', date, entry('p', 1)) })
+    expect(muscleBaselines(paused).chest.inactiveDays).toBe(28)
+    expect(muscleBaselines(history([...previousWeeks(28), workout('later', date, entry('p', 1))]), 14, since(7)).chest.inactiveDays).toBe(21)
+  })
+})
