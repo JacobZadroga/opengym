@@ -2783,6 +2783,26 @@ export function startFlow(routineIds) {
   if (S().weighIn === false) { beginWorkout(routineIds, null); return }
   bwSheet({ required: true, onDone: bw => beginWorkout(routineIds, bw) })
 }
+// Begin the previewed workout without changing a scheduled or saved routine.
+export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBudgetSec, smartGoal) {
+  if (S().active || !rows.length) return
+  const entries = rows.map(({ id, target, plan, sets, planned }) => ({ id, target, plan, sets, planned }))
+  const begin = bw => {
+    let started = false
+    update(s => {
+      if (s.active) return
+      s.active = {
+        id: uid(), d: todayISO(), start: Date.now(), name, smartFocus, ...(smartMuscles ? { smartMuscles } : {}), smartBudgetSec, smartGoal, routineIds: [],
+        bw: bw || null, cur: 0, entries, workoutView: s.workoutView || 'cards',
+      }
+      started = true
+    })
+    if (started) { useUI.getState().stopRest(); navToWorkout() }
+  }
+  if (S().weighIn === false) begin(null)
+  else bwSheet({ required: true, onDone: begin })
+}
+
 export function beginWorkout(routineIds, bw) {
   const st = S()
   const { entries, routineIds: rids, routines } = buildCombinedEntries(st, routineIds)
