@@ -1,0 +1,6 @@
+.rhr-graph-head,.rhr-graph-controls{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.rhr-graph-head h2{margin:0}
+.rhr-graph-controls{margin-top:12px}
+.rhr-graph-summary{margin-top:14px}
+.rhr-graph-summary p,.rhr-graph-caption{margin:4px 0 0}
+.rhr-graph-card .rhr-chart{margin-top:12px}

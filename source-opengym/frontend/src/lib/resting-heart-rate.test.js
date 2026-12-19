@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {heartRateEntries,heartRatePoints,heartRateSummary,heartRateTrend,saveHeartRate} from './resting-heart-rate.js'
+import {heartRateEntries,heartRatePoints,heartRateSummary,heartRateTrend,smoothHeartRatePoints,saveHeartRate} from './resting-heart-rate.js'
 import {mergeStates,stampChange,resetIdsOf,sinceReset,highestStamp} from './sync-merge.js'
 import {stampPut,highestStamp as serverHighestStamp} from '../../../api/sync-stamps.js'
 const today='2026-10-21', clone=x=>JSON.parse(JSON.stringify(x))
@@ -26,4 +26,13 @@ describe('dated resting heart rate trend',()=>{
     expect(heartRateTrend(dated,30)).toEqual({direction:'limited',change:null,span:14})
     expect(heartRateTrend(dated,0).direction).toBe('up')
   })
+})
+
+it('averages the trailing seven calendar days without creating or changing readings', ()=>{
+ const raw=heartRatePoints([reading('2026-10-10',90),reading('2026-10-14',60),reading('2026-10-16',60),reading('2026-10-17',60),reading('2026-10-20',72)],0,today)
+ const copy=structuredClone(raw)
+ const smooth=smoothHeartRatePoints(raw)
+ expect(smooth.map(p=>p.d)).toEqual(raw.map(p=>p.d))
+ expect(smooth.map(p=>p.y)).toEqual([90,75,70,60,63])
+ expect(raw).toEqual(copy)
 })

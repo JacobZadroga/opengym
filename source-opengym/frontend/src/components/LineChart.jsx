@@ -15,7 +15,7 @@ const W = 340   // viewBox width; the svg stretches to its container, height com
 //   series draws several lines instead of one: [{ points, color }] (issue #145, one per set
 //   number). `points` then only anchors the hover — one per date, its `note` the tooltip — and
 //   the y axis spans every series.
-export default function LineChart({ points, h = 150, unit = '', color = 'var(--acc)', axes = true, goal = null, invert = false, series = null }) {
+export default function LineChart({ points, h = 150, unit = '', color = 'var(--acc)', axes = true, goal = null, invert = false, series = null, dotsOnly = false, yBounds = null }) {
   const svgRef = useRef(null)
   const wrapRef = useRef(null)
   const tipRef = useRef(null)
@@ -54,6 +54,7 @@ export default function LineChart({ points, h = 150, unit = '', color = 'var(--a
   const multi = Array.isArray(series) && series.length > 0
   const ys = multi ? series.flatMap(s => s.points.map(p => p.y)) : pts.map(p => p.y)
   let ymin = Math.min(...ys), ymax = Math.max(...ys)
+  if (yBounds) { ymin = Math.min(ymin, yBounds[0]); ymax = Math.max(ymax, yBounds[1]) }
   if (goal != null && isFinite(goal)) { ymin = Math.min(ymin, goal); ymax = Math.max(ymax, goal) }
   if (ymin === ymax) { ymin -= 1; ymax += 1 }
   const pad = (ymax - ymin) * 0.12; ymin -= pad; ymax += pad
@@ -145,7 +146,7 @@ export default function LineChart({ points, h = 150, unit = '', color = 'var(--a
               fill="none" stroke={s.color} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round" />}
             {s.points.map((p, i) => <circle key={i} cx={X(p.t)} cy={Y(p.y)} r={sw / 2 + 1.2} fill={s.color} />)}
           </g>
-        }) : <>
+        }) : dotsOnly ? points.map(p => <circle key={p.t} cx={X(p.t)} cy={Y(p.y)} r="3" fill={color} />) : <>
           <polygon points={`${P.l},${H - P.b} ${poly} ${X(last.t).toFixed(1)},${H - P.b}`} fill={`url(#${gid})`} />
           <polyline points={poly} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           {marked && pts.map((p, i) => (p.m == null ? null :

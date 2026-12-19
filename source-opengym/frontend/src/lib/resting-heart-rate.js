@@ -35,6 +35,17 @@ export function heartRatePoints(entries,days,today) {
   return heartRateEntries(entries).filter(e=>e.d<=today&&(!days||new Date(`${e.d}T12:00:00`)>=start)).map(e=>({d:e.d,t:+new Date(`${e.d}T12:00:00`),y:e.bpm,note:e.note||undefined}))
 }
 
+// Trailing calendar-week average, emitted only on dates with a reading.
+export function smoothHeartRatePoints(points) {
+  let left=0,total=0
+  return points.map((point,i)=>{
+    const cutoff=Date.parse(point.d)-6*86400000
+    total+=point.y
+    while(left<i&&Date.parse(points[left].d)<cutoff) total-=points[left++].y
+    return {d:point.d,t:point.t,y:total/(i-left+1)}
+  })
+}
+
 // Estimate net change over the observed span using a least-squares fit.
 // UTC calendar-day offsets give each day equal weight across DST changes.
 export function heartRateTrend(points,days=0) {

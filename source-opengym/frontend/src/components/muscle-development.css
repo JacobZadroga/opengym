@@ -1,0 +1,34 @@
+.muscle-development .muscle-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.muscle-development .muscle-controls label { display:grid; gap:4px; min-width:0; color:var(--sub); font-size:.85rem; }
+.muscle-development select,.muscle-development input[type=date],.muscle-values button {
+  width:100%; min-height:44px; min-width:0; color:inherit; font:inherit; font-size:16px; background:transparent;
+  border:var(--hair) solid var(--sep); border-radius:8px; padding:6px 8px;
+}
+.muscle-development summary { min-height:44px; padding-block:12px; cursor:pointer; }
+.muscle-values button { display:flex; gap:8px; align-items:center; justify-content:space-between; margin-block:4px; text-align:left; }
+.muscle-values button[aria-pressed=true] { border-color:var(--acc); }
+.muscle-profile { border-top:var(--hair) solid var(--sep); margin-top:8px; padding-top:10px; }
+.muscle-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.muscle-metrics dd { margin:0; font-weight:600; }
+.muscle-metrics dt { font-size:.85rem; }
+.muscle-attention { list-style:none; padding:0; }
+.muscle-attention li { border-top:var(--hair) solid var(--sep); padding-top:8px; }
+/* Signed values use separate theme colors; both share the same four intensity bands. */
+.muscle-development .bm-up { --bm-direction:var(--green); }
+.muscle-development .bm-down { --bm-direction:var(--red); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l1 { fill:color-mix(in srgb,var(--bm-direction) 34%,var(--bm-base)); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l2 { fill:color-mix(in srgb,var(--bm-direction) 56%,var(--bm-base)); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l3 { fill:color-mix(in srgb,var(--bm-direction) 78%,var(--bm-base)); }
+.muscle-development .bm-m:is(.bm-up,.bm-down).l4 { fill:var(--bm-direction); }
+.muscle-development .bm-m.bm-steady { fill:color-mix(in srgb,var(--label) 26%,var(--bm-base)); }
+.muscle-development .bm-m.bm-missing:not(.sel):not(:focus-visible) { stroke:var(--sep); stroke-width:4; stroke-dasharray:7 4; }
+.muscle-direction-legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.8rem; }
+.muscle-direction-legend span { display:inline-flex; align-items:center; gap:4px; }
+.muscle-direction-legend i { width:12px; height:12px; border-radius:3px; background:var(--bm-direction,var(--surface-2)); }
+.muscle-direction-legend .bm-steady { background:color-mix(in srgb,var(--label) 26%,var(--surface-2)); }
+.muscle-direction-legend .bm-missing { border:1px dashed var(--label); }
+
+/* Give the longer visualization names and native date inputs a full row on phones. */
+@media (max-width: 440px) {
+  .muscle-development .muscle-controls { grid-template-columns: minmax(0, 1fr); }
+}

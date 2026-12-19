@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { workoutControls } from '../lib/workout-controls.js'
 import { useUI } from '../store/useUI.js'
-import { exOr, betterWeight } from '../lib/exercises.js'
+import { EXIDX, exOr, betterWeight } from '../lib/exercises.js'
+import { canSuggestExercise } from '../lib/exercise-eligibility.js'
 import { usesBar } from '../lib/bar.js'
 import { loadKindFor, baseWeightFor, inventoryFor, rowLoad, sameLoad, plateDelta, dropGrid } from '../lib/plates.js'
 import { effectiveRoutines, effectiveRoutineIds, lastEntryFor, bestWeightFor, bestWeightForEntry, buildSets, freestyleConfig, defaultConfig, setsDoneActive, setUnitsTotal, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, repStep, EFFORT, effortOf, stepEffort, capEffort, cascadeWeight, insertWarmupRow, barFloor, makeWarmupAt, canBeWarmup, makeWorkAt, removeRowAt, removeLastSet, setSpanAt, copyRowAt, copySpanAt, insertRowAt, pairAdjacent, unpairSuperset, cleanupSg, applyIntensifierPlan, pinnedNoteFor, exNoteFor, setsRepsOf } from '../lib/history.js'
@@ -1367,7 +1368,7 @@ function ActiveWorkout() {
     workoutCompleteSheet()
   }
   // Adds an exercise after the current unit: the button under the session and the ⋯ menu's Add.
-  const addExercise = () => exercisePicker((ex, quick) => {
+  const configureAddedExercise = (ex, quick, suggested = false) => {
     // A freehand add inherits the current unit's routine (its `rid`) so it lands in that
     // routine's block in a combined session and gets a real prescription; a routine-less
     // freestyle session has no `rid` to inherit. It inherits the block's `noProg` too: an
@@ -1388,6 +1389,7 @@ function ActiveWorkout() {
     const commit = cfg => {
       if (focusMode) focusPointerEpoch.current++
       update(s => {
+        if (!s.active || (suggested && (s.active.start !== A.start || !canSuggestExercise(s, ex)))) return
         const full = { ...cfg, id: ex.id }
         // A planned session builds the exercise the way its routine would (prescription, reps
         // source, target); freestyle reproduces what you did last time.
@@ -1414,7 +1416,20 @@ function ActiveWorkout() {
     if (quick) { commit(seed || defaultConfig(ex.id)); useUI.getState().toast(t('“{0}” added to {1}', exerciseNameText(ex), routine ? routine.name : t('Freestyle'))) }
     // The confirm names what it changes: this workout, never the routine behind it.
     else exConfigSheet(ex, null, commit, null, routine, seed, null, t('Add to this workout'))
-  }, { freestyleSuggestions: !A.editingWorkoutId && !(A.routineIds?.length || A.routineId || A.entries.some(e => e.rid)) })
+  }
+  const addExercise = () => exercisePicker(configureAddedExercise, { freestyleSuggestions: !A.editingWorkoutId && !(A.routineIds?.length || A.routineId || A.entries.some(e => e.rid)) })
+  // Stats suggestions enter the same confirmation/configuration flow as picking a new
+  // exercise here. The query is consumed once; it never modifies a routine or logs a set.
+  const handledSuggestion = useRef(false)
+  useEffect(() => {
+    const id = new URLSearchParams((globalThis.window?.location?.hash || '').split('?')[1] || '').get('suggestedExercise')
+    if (!id || handledSuggestion.current) return
+    handledSuggestion.current = true
+    nav('/workout', { replace: true })
+    const ex = EXIDX[id]
+    if (!ex || !canSuggestExercise(S, ex)) return
+    configureAddedExercise(ex, false, true)
+  }, [nav, A, S, configureAddedExercise])
   // Ending the session without saving it. The ⋯ menu's last item since the header's ✕ became the
   // ⌄ that only leaves the screen (v1.3.11).
   const discardWorkout = () => confirmSheet({
