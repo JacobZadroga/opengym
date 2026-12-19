@@ -6,6 +6,8 @@ import SmartWorkout from './components/SmartWorkout.jsx'
 import { startSmartWorkout, finishWorkout } from './sheets.jsx'
 import { useStore, DEF } from './store/useStore.js'
 import { CATALOGUE } from './lib/exercises.js'
+import { smartLiveFilters } from './lib/workout-generator.js'
+import { rankLiveExercises } from './lib/intelligent-live.js'
 import { setNav } from './lib/nav.js'
 import { todayISO } from './lib/format.js'
 
@@ -71,4 +73,34 @@ test('preview saves a standalone routine and starts without replacing history or
   expect(after.workouts.find(w=>w.id==='logged')).toEqual(history[0])
   expect(after.workouts.find(w=>w.id!=='logged').entries[0]).toMatchObject({planned:{sets:2},target:{restSec:75,prog:'off'}})
   expect(after.routines[0]).toEqual(saved)
+})
+
+test('preview equipment and exclusions survive starting and resuming in live Add and Swap',()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true
+  setNav(()=>{})
+  const db = CATALOGUE.filter(e=>e.tg==='pectorals' && e.eq==='dumbbell' && !/bench|incline|decline/i.test(e.n)).slice(0,3)
+  const [chosen, kept, excluded] = db
+  const gymOnly = CATALOGUE.find(e=>e.tg==='pectorals' && e.eq==='barbell')
+  const date=todayISO()
+  const history=[{id:'logged',d:date,entries:[...db,gymOnly].map(e=>({id:e.id,target:{prog:'off'},sets:[{r:10,w:25,done:true}]}))}]
+  useStore.setState({user:null,S:{...DEF,workouts:history,active:null,weighIn:false,equipFilterOn:true,activeEquipId:'gym',
+    equipProfiles:[{id:'gym',equipment:['barbell','bench'],accV:1},{id:'home',equipment:['dumbbell'],accV:1}],
+    smartWorkoutPrefs:{profileId:'home',excludedExercises:[excluded.id],focus:'push'}}})
+  const el=document.createElement('div')
+  root=createRoot(el)
+  const start = (name, rows, ...args)=>startSmartWorkout(name,[rows.find(r=>r.id===chosen.id)],...args)
+  act(()=>root.render(<SmartWorkout onStart={start}/>))
+  const click=text=>act(()=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()===text).click())
+  click('Generate')
+  click('Start smart workout')
+  const live=JSON.parse(JSON.stringify(useStore.getState().S))
+  expect(live.activeEquipId).toBe('gym')
+  expect(live.active.smartConstraints).toMatchObject({ equipment:['dumbbell'], excludedExercises:[excluded.id], selection:'history', excludedMuscles:[] })
+  // The same JSON round-trip the saved active state takes on resume.
+  live.equipProfiles[1].equipment=[]
+  live.muscleExcluded=['chest']
+  live.smartWorkoutPrefs.selection='favorites'
+  const base={state:live,workouts:live.workouts,catalogue:[...db,gymOnly],activeWorkout:live.active,date,focus:live.active.smartFocus,...smartLiveFilters(live,[...db,gymOnly])}
+  expect(rankLiveExercises(base).map(x=>x.exercise.id)).toEqual([kept.id])
+  expect(rankLiveExercises({...base,source:chosen}).map(x=>x.exercise.id)).toEqual([kept.id])
 })

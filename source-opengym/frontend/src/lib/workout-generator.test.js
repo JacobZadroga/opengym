@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { buildCompletedWorkout } from './finish-workout.js'
 import { generateSmartWorkout, prepareSmartContext, editSmartRow } from './workout-generator.js'
 import { CATALOGUE } from './exercises.js'
 const date = '2026-12-18'
@@ -49,6 +50,23 @@ test('zero-weight secondary mapping still respects anatomical exclusions',()=>{
 test('an automatic focus without a feasible pair falls back to full body',()=>{
   const ctx=prepareSmartContext(state,date,{minutes:1})
   expect(generateSmartWorkout(ctx).focus).toBe('full')
+})
+
+test('uses the completed Smart Workout focus when generating the next automatic plan',()=>{
+  const back = CATALOGUE.find(e=>e.tg==='upper back' && e.eq==='cable')
+  const curl = CATALOGUE.find(e=>e.tg==='biceps' && e.eq==='cable' && !/bench|incline|decline/i.test(e.n))
+  const wt = { id:'prior', d:date, start:1, smartFocus:'pull', entries:[entry(back), entry(curl)] }
+  const next = { ...state, workouts:[wt] }
+  const make = s => {
+    const context = prepareSmartContext(s,date)
+    for (const muscle of Object.values(context.stats)) muscle.priority = 61
+    return generateSmartWorkout(context)
+  }
+  expect(make({ ...next, workouts:[{...wt, smartFocus:undefined}] }).focus).toBe('pull')
+  const completed = buildCompletedWorkout(wt, {end:2})
+  expect(completed.smartFocus).toBe('pull')
+  expect(make({ ...next, workouts:[completed] }).focus).toBe('full')
+  expect(buildCompletedWorkout({...wt, smartFocus:undefined},{end:2})).not.toHaveProperty('smartFocus')
 })
 
 test.each(['', '  ', 0, -1, 181, 1.5, 'abc', Infinity, NaN])('rejects invalid duration %s rather than substituting a budget',minutes=>{

@@ -36,7 +36,7 @@ import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
 import { defaultIncrement, weightIncrement, stepWeight } from '../lib/progression.js'
 import { progressionGuidance } from '../lib/progression-copy.js'
-import { buildPlannedEntry, plannedConfigOf, builtOutOfProgression } from '../lib/session-start.js'
+import { buildPlannedEntry, plannedConfigOf, builtOutOfProgression, freestyleProgression, keepsFreestylePrescription } from '../lib/session-start.js'
 import { routineChangesFromEntry, updateRoutineFromEntry } from '../lib/routines.js'
 import { sessionNoProg, setSessionNoProg, setEntryNoProg, joinSessionNoProg } from '../lib/session-noprog.js'
 import { glyphOf } from '../lib/glyphs.js'
@@ -1371,6 +1371,10 @@ function ActiveWorkout() {
   }
   // Adds an exercise after the current unit: the button under the session and the ⋯ menu's Add.
   const configureAddedExercise = (ex, quick, suggested = false) => {
+    if (suggested && !canSuggestExercise(useStore.getState().S, ex)) {
+      useUI.getState().toast(t('This suggestion no longer matches your workout.'))
+      return
+    }
     // A freehand add inherits the current unit's routine (its `rid`) so it lands in that
     // routine's block in a combined session and gets a real prescription; a routine-less
     // freestyle session has no `rid` to inherit. It inherits the block's `noProg` too: an
@@ -1388,8 +1392,11 @@ function ActiveWorkout() {
     // sheet and carry its completed rows forward. A planned session uses its configured
     // target when progression is off, while progression-enabled sessions keep their path.
     const seed = freestyle ? freestyleConfig(sessionHistory(S), { id: ex.id, ...defaultConfig(ex.id) }) : null
+    const prescription = seed && !A.noProg ? freestyleProgression(sessionHistory(S), seed) : null
+    const proposed = prescription?.target || seed
     const commit = cfg => {
       if (focusMode) focusPointerEpoch.current++
+      let added = false
       update(s => {
         if (!s.active || (suggested && (s.active.start !== A.start || !canSuggestExercise(s, ex)))) return
         const full = { ...cfg, id: ex.id }
@@ -1400,24 +1407,29 @@ function ActiveWorkout() {
         // Freestyle stamps the meaning of a dumbbell weight and reads last time in it, the way
         // buildPlannedEntry does for a planned exercise (lib/dumbbells.js).
         const built = freestyle
-          ? { target: withMeaning(s, cfg, ex.id), plan: null, sets: applyIntensifierPlan(buildSets(historyAs(past, ex.id, dbLoadFor(s, full)), full, {
-            step: modeOf(full) === 'reps' ? (ownedWeightsFor(s, full) || weightIncrement(full, s.unit)) : defaultIncrement(ex.id, s.unit), preferLast: true,
+          ? prescription && keepsFreestylePrescription(full, proposed)
+            ? { ...prescription, target: { ...prescription.target, ...withMeaning(s, cfg, ex.id) } }
+            : { target: withMeaning(s, cfg, ex.id), plan: null, sets: applyIntensifierPlan(buildSets(historyAs(past, ex.id, dbLoadFor(s, full)), full, {
+            step: modeOf(full) === 'reps' ? (ownedWeightsFor(s, full) || weightIncrement(full, s.unit)) : defaultIncrement(ex.id, s.unit), preferLast: !prescription, useTarget: !!prescription,
           }), full, dropGrid(s, full)) }
           : buildPlannedEntry(past, full, routine, { noProg })
         const insertAt = insertionIndexAfterCurrentUnit(supersetUnits(s.active.entries), s.active.cur, s.active.entries.length)
         s.active.entries.splice(insertAt, 0, joinSessionNoProg(s.active, { id: ex.id, ...built, ...(curRid ? { rid: curRid } : {}), ...(noProg ? { noProg: true } : {}) }))
+        added = true
         s.active.cur = insertAt
         useUI.getState().shiftRestOwner(insertAt, 1)
       })
+      if (!added && suggested) useUI.getState().toast(t("That exercise no longer matches this workout’s restrictions."))
+      return added
     }
     // The "+" on a picker row reads as "add this now" — routed through the same detail
     // sheet before, so it added nothing until you'd scrolled past it and found the real
     // button. Quick-add commits with the same default (or, freestyle, last-session) config
     // the sheet would have opened with; tapping the row still opens that sheet for anyone
     // who wants to set sets/reps first.
-    if (quick) { commit(seed || defaultConfig(ex.id)); useUI.getState().toast(t('“{0}” added to {1}', exerciseNameText(ex), routine ? routine.name : t('Freestyle'))) }
+    if (quick) { if (commit(proposed || defaultConfig(ex.id))) useUI.getState().toast(t('“{0}” added to {1}', exerciseNameText(ex), routine ? routine.name : t('Freestyle'))) }
     // The confirm names what it changes: this workout, never the routine behind it.
-    else exConfigSheet(ex, null, commit, null, routine, seed, null, t('Add to this workout'))
+    else exConfigSheet(ex, null, commit, null, routine, proposed, null, t('Add to this workout'))
   }
   const addExercise = () => exercisePicker(configureAddedExercise, { freestyleSuggestions: !A.editingWorkoutId && !(A.routineIds?.length || A.routineId || A.entries.some(e => e.rid)) })
   // Stats suggestions enter the same confirmation/configuration flow as picking a new

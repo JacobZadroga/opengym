@@ -45,7 +45,9 @@ import { speedUnitOf, toSpeed, fromSpeed } from './lib/speed.js'
 import { buildCompletedWorkout, sessionEnd } from './lib/finish-workout.js'
 import { refillAfter } from './lib/rotation.js'
 import { isWarmupRow, hasCompletedWork } from './lib/workout-model.js'
-import { suggestFreestyleExercises } from './lib/freestyle-suggestions.js'
+import { canSuggestExercise } from './lib/exercise-eligibility.js'
+import { plateauStatus, rankLiveExercises } from './lib/intelligent-live.js'
+import { buildMuscleHistory } from './lib/muscle-intelligence.js'
 import { saveSessionAsRoutine } from './lib/session-routines.js'
 import { repeatSessionEntries } from './lib/session-repeat.js'
 import { swapActiveExercise } from './lib/active-exercise-swap.js'
@@ -1038,6 +1040,11 @@ function ExerciseHistory({ exId }) {
   const ex = exOr(exId)
   const h = useMemo(() => exerciseHistory(st, exId), [st.workouts, exId])
   const [curve, setCurve] = useState('top')
+  const plateau = useMemo(() => {
+    const history = buildMuscleHistory({ workouts: st.workouts, catalogue: [ex], date: todayISO() })
+    return plateauStatus(history.exerciseHistory.get(exId)?.records)
+  }, [st.workouts, ex, exId])
+  const showPlateau = plateau.status === 'plateau' && st.dismissedPlateaus?.[exId] !== plateau.lastDate
   const onE1 = curve === 'e1rm' && h.e1rmPoints.length > 0
   const unit = h.metric === 'weight' ? st.unit : h.metric === 'reps' ? t('reps') : h.metric === 'sec' ? 's' : t('min')
   const e1Best = useMemo(() => Math.max(0, ...h.e1rmPoints.map(p => p.y)), [h])
@@ -1052,6 +1059,14 @@ function ExerciseHistory({ exId }) {
   return <>
     <h3 className={exerciseNameClass(ex)} style={{ marginBottom: 2 }}>{exerciseNameFor(ex)}</h3>
     <div className="muted small" style={{ marginBottom: 10 }}>{t('Exercise history')} · {tn('{0} session', '{0} sessions', h.total)}</div>
+    <p className="ss">{t('Plateau checks use completed, comparable loaded sets of 1–12 reps. Deloads, maintenance and long breaks interrupt the comparison.')}</p>
+    {plateau.status === 'insufficient' && <p className="ss">{t('Not enough comparable sessions to assess a plateau.')}</p>}
+    {plateau.status === 'varying' && <p className="ss">{t('No plateau detected in the last five comparable sessions.')}</p>}
+    {showPlateau && <section className="item" aria-label={t('Potential plateau')}>
+      <div className="grow"><div className="tt">{t('Potential plateau')}</div>
+        <div className="ss">{t('Estimated strength stayed within 2% across {0} comparable sessions. Review your weight increments or progression settings.', plateau.sessions)}</div></div>
+      <Button variant="ghost" size="sm" onClick={() => update(s => { (s.dismissedPlateaus ||= {})[exId] = plateau.lastDate })}>{t('Dismiss')}</Button>
+    </section>}
     {/* Only reps work with a load produces an estimate, so the toggle is absent for the rest. */}
     {h.e1rmPoints.length > 0 && h.metric === 'weight' && <Segmented className="seg-range" value={curve} onChange={setCurve}
       options={[{ value: 'top', label: t('Top set') }, { value: 'e1rm', label: t('Est. 1RM') }]} />}
@@ -1274,7 +1289,7 @@ function usageMap(st) {
 }
 // The swap pickers' own scope (#473): exercises sharing the swapped exercise's target muscle.
 const SAME = '≈'
-function ExercisePicker({ onPick, title, close, like, freestyleSuggestions }) {
+function ExercisePicker({ onPick, title, close, like, freestyleSuggestions, smartSwap, swapIndex }) {
   const st = useStore(s => s.S)
   const usage = usageMap(st)
   const [q, setQ] = useState('')
@@ -1332,11 +1347,26 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions }) {
     ? similarExercises((profile && !showAll ? all.filter(e => exAvailable(st, e)) : all).filter(e => bp === SAME || !bp || e.bp === bp), q, f, f.length ? 12 : 30)
     : []
 
-  const suggestions = freestyleSuggestions && !narrowed && !byMuscle
-    ? suggestFreestyleExercises(sessionHistory(st).workouts, all, eqFiltered, st.active?.entries, st.active?.d, undefined, st.active?.id)
-    : []
-  const pickRow = e => <div key={e.id} className="item" {...tappable(() => onPick(e))}>
-        <Thumb ex={e} /><div className="grow"><div className={`tt ${exerciseNameClass(e)}`}>{isFav(st, e.id) && <Icon name="starFill" className="fav-star" />}{exerciseNameFor(e)}</div><div className="ss capitalize">{t(MUSCLE_NAME[e.tg] || e.tg || e.bp)} · {t(e.eq)}</div></div>
+  const suggestions = useMemo(() => {
+    if (!st.active || (!freestyleSuggestions && !smartSwap)) return []
+    const catalogue = allExercises(st)
+    return rankLiveExercises({
+      workouts: sessionHistory(st).workouts, catalogue,
+      state: st, available: catalogue, activeWorkout: st.active, date: st.active.d,
+      secondaryCredit: st.muscleSecondaryCredit, excludedMuscles: st.muscleExcluded, unit: st.unit,
+      focus: st.active.smartFocus === 'custom' ? st.active.smartMuscles || [] : st.active.smartFocus, goal: st.active.smartGoal, source: smartSwap ? likeEx : null,
+      swapContext: smartSwap && Number.isInteger(swapIndex) ? {
+        entries: st.active.entries, index: swapIndex, budget: st.active.smartBudgetSec,
+        replacement: ex => {
+          const cfg = { id: ex.id, ...compatibleSwapConfig(ex, st.active.entries[swapIndex]) }
+          return { id: ex.id, target: cfg, sets: buildSets({}, cfg) }
+        },
+      } : null,
+    })
+  }, [freestyleSuggestions, smartSwap, likeEx, st, swapIndex])
+  const visibleSuggestions = !byMuscle && (!narrowed || (smartSwap && bp === SAME && !q && !eqOn && !catOn)) ? suggestions : []
+  const pickRow = (e, reason, projection) => <div key={e.id} className="item" {...tappable(() => typeof reason === 'string' ? onPick(e, false, true) : onPick(e))}>
+        <Thumb ex={e} /><div className="grow"><div className={`tt ${exerciseNameClass(e)}`}>{isFav(st, e.id) && <Icon name="starFill" className="fav-star" />}{exerciseNameFor(e)}</div><div className="ss capitalize">{t(MUSCLE_NAME[e.tg] || e.tg || e.bp)} · {t(e.eq)}</div>{typeof reason === 'string' && reason && <div className="ss">{reason}</div>}{projection && typeof projection === 'object' && !Array.isArray(projection) && Object.keys(projection).length > 0 && <div className="ss">{t('Estimated effective sets: {0}', Object.entries(projection).filter(([, sets]) => sets > 0).sort((a,b) => b[1] - a[1]).slice(0,3).map(([m, sets]) => `${t(MUSCLE_NAME[m] || m)} ${fmtNum(Math.round(sets * 10) / 10)}`).join(' · '))}</div>}</div>
         {/* Accent tag = already in a routine/log ("Chosen"); the yellow star by the name = favourite. */}
         {usage[e.id] && <span className="tag acc"><Icon name="starFill" /></span>}
         {/* A "+" glyph reads as "add this now" — it used to just open the same detail sheet as
@@ -1345,7 +1375,7 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions }) {
             config right away. Tapping the row itself still opens the detail/config sheet, for
             when you want to set sets/reps before adding. */}
         <button className="iconbtn chev" aria-label={t('Add “{0}”', exerciseNameFor(e))} style={{ padding: 8, margin: -8 }}
-          onClick={ev => { ev.stopPropagation(); onPick(e, true) }}><Icon name="plus" /></button>
+          onClick={ev => { ev.stopPropagation(); if (typeof reason === 'string') onPick(e, true, true); else onPick(e, true) }}><Icon name="plus" /></button>
       </div>
   if (byMuscle) return <>
     <div className="row between" style={{ marginBottom: 10 }}><h3>{title || t('Add exercise')}</h3>
@@ -1391,10 +1421,10 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions }) {
       <button className={'chip nocap' + (!eqOn ? ' on' : '')} onClick={() => { setEq(''); setShown(50) }}>{t('Any equipment')}</button>
       {eqOpts.map(x => <button key={x} className={'chip' + (eqOn === x ? ' on' : '')} onClick={() => { setEq(x); setShown(50) }}>{t(x)}</button>)}
     </div>}
-    {suggestions.length > 0 && <section aria-label={t('Suggested from your history')}>
-      <h4 className="sec">{t('Suggested from your history')}</h4>
-      <p className="small dim">{t('Exercises you’ve done before, focusing on muscles you’ve trained less in the last 14 days.')}</p>
-      <div className={'list' + (st.exerciseView === 'cards' ? ' ex-grid' : '')}>{suggestions.map(pickRow)}</div>
+    {!visibleSuggestions.length && (freestyleSuggestions || smartSwap) && !byMuscle && !q && !eqOn && !catOn && (!bp || bp === SAME) && <p className="small dim">{t('No suggestions match this workout’s restrictions. Use All to browse and manually choose a different exercise.')}</p>}
+    {visibleSuggestions.length > 0 && <section aria-label={t(smartSwap ? 'Suggested alternatives' : 'Suggested from your history')}>
+      <h4 className="sec">{t(smartSwap ? 'Suggested alternatives' : 'Suggested from your history')}</h4>
+      <div className="list">{visibleSuggestions.map(({exercise, reason, projection}) => pickRow(exercise, reason, projection))}</div>
     </section>}
     <div className={'list' + (st.exerciseView === 'cards' ? ' ex-grid' : '')}>
       {!special && <div className="item ex-new" {...tappable(() => customExSheet(null, ex => onPick(ex), q.trim()))}>
@@ -1413,7 +1443,15 @@ function ExercisePicker({ onPick, title, close, like, freestyleSuggestions }) {
 // `title` names what the pick is for when it is not an add — the routine editor's Replace (#110).
 // `like` is the exercise a swap or a replace is away from: the picker then opens on the ones that
 // train the same muscle, same equipment first (#473).
-export const exercisePicker = (onPick, { title, like, freestyleSuggestions } = {}) => ui().openSheet(close => <ExercisePicker onPick={onPick} title={title} like={like} close={close} freestyleSuggestions={freestyleSuggestions} />)
+export const exercisePicker = (onPick, { title, like, freestyleSuggestions, smartSwap, swapIndex } = {}) => ui().openSheet(close => <ExercisePicker onPick={onPick} title={title} like={like} close={close} freestyleSuggestions={freestyleSuggestions} smartSwap={smartSwap} swapIndex={swapIndex} />)
+
+function compatibleSwapConfig(ex, occurrence) {
+  const cfg = defaultConfig(ex.id)
+  const prior = occurrence?.target
+  if (!prior || modeOf({ ...prior, id: occurrence.id }) !== modeOf({ ...cfg, id: ex.id })) return cfg
+  return { ...cfg, ...Object.fromEntries(['sets', 'reps', 'repsMin', 'sec', 'min', 'restSec']
+    .filter(key => Number.isFinite(prior[key]) && prior[key] >= 0).map(key => [key, prior[key]])) }
+}
 
 /** Start a safe swap for one exact active-workout occurrence. */
 export function swapActiveWorkoutExercise(index) {
@@ -1423,8 +1461,13 @@ export function swapActiveWorkoutExercise(index) {
   // The "+" on a picker row commits with the default config, exactly as it does in the add
   // flows; tapping the row still opens the config sheet first.
   // Worded for the session, not the routine: a swap changes today's workout only.
-  const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, defaultConfig(ex.id)) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, null, null, t('Use in this workout')), { title: t('Swap exercise'), like: active.entries[index].id })
-  function swapTo(ex, cfg) {
+  const picker = exercisePicker((ex, quick, suggested) => quick ? swapTo(ex, compatibleSwapConfig(ex, active.entries[index]), suggested) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg, suggested), null, null, compatibleSwapConfig(ex, active.entries[index]), null, t('Use in this workout')), { title: t('Swap exercise'), like: active.entries[index].id, smartSwap: true, swapIndex: index })
+  function swapTo(ex, cfg, suggested) {
+    const fresh = S()
+    if (suggested && (fresh.active?.start !== active.start || !canSuggestExercise(fresh, ex))) {
+      toast(t('This suggestion no longer matches your workout.'))
+      return
+    }
     // The picker is a chooser here, not a stack you keep adding from: one swap, then back to
     // the workout. (The add flow deliberately leaves it open.)
     picker.close()
@@ -2784,7 +2827,7 @@ export function startFlow(routineIds) {
   bwSheet({ required: true, onDone: bw => beginWorkout(routineIds, bw) })
 }
 // Begin the previewed workout without changing a scheduled or saved routine.
-export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBudgetSec, smartGoal) {
+export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBudgetSec, smartGoal, smartConstraints) {
   if (S().active || !rows.length) return
   const entries = rows.map(({ id, target, plan, sets, planned }) => ({ id, target, plan, sets, planned }))
   const begin = bw => {
@@ -2792,7 +2835,8 @@ export function startSmartWorkout(name, rows, smartFocus, smartMuscles, smartBud
     update(s => {
       if (s.active) return
       s.active = {
-        id: uid(), d: todayISO(), start: Date.now(), name, smartFocus, ...(smartMuscles ? { smartMuscles } : {}), smartBudgetSec, smartGoal, routineIds: [],
+        id: uid(), d: todayISO(), start: Date.now(), name, smartFocus, ...(smartMuscles ? { smartMuscles } : {}), smartBudgetSec, smartGoal,
+        ...(smartConstraints ? { smartConstraints } : {}), routineIds: [],
         bw: bw || null, cur: 0, entries, workoutView: s.workoutView || 'cards',
       }
       started = true

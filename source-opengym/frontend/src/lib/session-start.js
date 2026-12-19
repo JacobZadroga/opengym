@@ -74,6 +74,19 @@ export function buildPlannedEntry(stored, cfg, routine, { noProg = false } = {})
   return { target, plan, sets, planned: plannedOf(cfg), ...(carried ? { carried: true } : {}) }
 }
 
+/** Offer a freestyle prescription only when the lift has an enabled saved policy. */
+export function freestyleProgression(stored, cfg) {
+  if (!cfg?.prog || cfg.prog === 'off') return null
+  const built = buildPlannedEntry(stored, cfg, null)
+  return ['up', 'hold', 'deload'].includes(built.plan.kind) ? built : null
+}
+
+export const keepsFreestylePrescription = (cfg, target) =>
+  modeOf(cfg) === modeOf(target) &&
+  ['sets', 'reps', 'repsMin', 'sec', 'weight', 'bodyweight', 'side', 'prog', 'warmupSets', 'lastToFailure', 'restSec', 'inc',
+    'dbLoad', 'backoff', 'dropPct', 'restPauseRestSec', 'setsMin', 'setsMax']
+    .every(key => (cfg[key] || null) === (target[key] || null))
+
 /**
  * What an exercise's settings sheet opens with in a running session: the entry's target with the
  * sets and reps (the range, the seconds) its routine planned put back in place of today's.

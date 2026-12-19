@@ -140,7 +140,7 @@ export default function SmartWorkout({ onStart }) {
       {!!Object.keys(contributions).length && <p className="muted">{t('Estimated effective sets')}: {Object.entries(contributions).sort((a,b)=>b[1]-a[1]).map(([m,n])=>t(MUSCLE_NAME[m]||m)+': '+Number(n.toFixed(1))).join(' · ')}</p>}
       {!!available.length && <><Field label="Add exercise"><select style={inputStyle} value={add} onChange={e=>setAdd(e.target.value)}><option value="">{t('Choose exercise')}</option>{available.map(ex=><option key={ex.id} value={ex.id}>{exerciseNameText(ex)}</option>)}</select></Field><Button disabled={!add||chosen.has(add)} onClick={()=>{const row=addRow(add);if(row) put([...rows,row]);setAdd('')}}>{t('Add exercise')}</Button></>}
       <Button disabled={invalid} onClick={()=>generate(generation+1,rows.filter(r=>r.locked))}>{t('Regenerate')}</Button>
-      {!!rows.length && <><Button onClick={save} disabled={invalid}>{t('Save as new routine')}</Button><Button variant="primary" disabled={invalid} onClick={()=>onStart(title,rows,result.focus,result.focus==='custom' ? prefs.muscles : undefined,result.budget,prefs.goal)}>{t('Start smart workout')}</Button></>}
+      {!!rows.length && <><Button onClick={save} disabled={invalid}>{t('Save as new routine')}</Button><Button variant="primary" disabled={invalid} onClick={()=>onStart(title,rows,result.focus,result.focus==='custom' ? prefs.muscles : undefined,result.budget,prefs.goal,result.context.constraints)}>{t('Start smart workout')}</Button></>}
     </div>}
   </section>
 }
