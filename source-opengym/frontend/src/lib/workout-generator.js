@@ -9,7 +9,7 @@ import { buildSets, defaultConfig, modeOf, effectiveRoutines, entryExcluded, ent
 import { dbLoadFor, historyAs } from './dumbbells.js'
 import { isWarmupRow } from './workout-model.js'
 import { todayISO } from './format.js'
-import { estimateWorkoutSeconds } from './workout-duration.js'
+import { estimateSmartWorkoutSeconds } from './workout-duration.js'
 
 import { eligibility, FOCUSES, selectionMode } from './exercise-eligibility.js'
 export { FOCUSES }
@@ -160,9 +160,9 @@ export function generateSmartWorkout(ctx, { generation = 0, locked: requestedLoc
       if (locked.some(row => !match(candidatesById.get(canonicalExId(row.id)), key, prefs))) return {key, score:0}
       const scored = ranked.filter(c => match(c, key, prefs) && !seenLocks.has(canonicalExId(c.ex.id))).slice(0,12)
       const feasible = scored.map(c => ({ c, row:rowFor(c) }))
-        .filter(({row}) => estimateWorkoutSeconds([...locked,row]) <= budget)
+        .filter(({row}) => estimateSmartWorkoutSeconds([...locked,row]) <= budget)
       const pairFits = feasible.some(({row},i) => feasible.slice(i+1)
-        .some(({row:other}) => estimateWorkoutSeconds([...locked,row,other]) <= budget))
+        .some(({row:other}) => estimateSmartWorkoutSeconds([...locked,row,other]) <= budget))
       if (!pairFits) return {key, score:0}
       const best = new Map()
       for (const {c} of feasible) for (const m of c.primary) {
@@ -198,17 +198,17 @@ export function generateSmartWorkout(ctx, { generation = 0, locked: requestedLoc
       let row = rowFor(c)
       const muscle = c.primary.slice().sort((a,b) => (stats[b]?.priority || 0) - (stats[a]?.priority || 0))[0]
       row = { ...row, reason: stats[muscle]?.explanation || 'Matches the workout focus and available equipment.' }
-      if (estimateWorkoutSeconds([...rows,row]) > budget) {
+      if (estimateSmartWorkoutSeconds([...rows,row]) > budget) {
         if (rows.length < 2 && row.target.sets > 1) {
-          for (let n=row.target.sets-1; n>=1 && estimateWorkoutSeconds([...rows,row]) > budget; n--) {
+          for (let n=row.target.sets-1; n>=1 && estimateSmartWorkoutSeconds([...rows,row]) > budget; n--) {
             row = editSmartRow(row, { sets: n }, state)
           }
-          if (estimateWorkoutSeconds([...rows,row]) > budget) continue
+          if (estimateSmartWorkoutSeconds([...rows,row]) > budget) continue
         } else continue
       }
       rows.push(row); add(row); added = true; break
     }
     if (!added) break
   }
-  return { rows, focus, projection, budget, seconds: estimateWorkoutSeconds(rows), allowed, incompatibleLocks }
+  return { rows, focus, projection, budget, seconds: estimateSmartWorkoutSeconds(rows), allowed, incompatibleLocks }
 }

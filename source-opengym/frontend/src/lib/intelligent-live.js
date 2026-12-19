@@ -1,5 +1,5 @@
 import { buildMuscleHistory, muscleCredits, muscleIntelligence } from './muscle-intelligence.js'
-import { estimateWorkoutSeconds } from './workout-duration.js'
+import { estimateSmartWorkoutSeconds, estimateWorkoutSeconds } from './workout-duration.js'
 import { epley1RM } from './progression.js'
 import { swapActiveExercise } from './active-exercise-swap.js'
 import { isWarmupRow } from './workout-model.js'
@@ -54,7 +54,7 @@ export function rankLiveExercises({ workouts, catalogue, available, activeWorkou
         const projected = { entries: [...swapContext.entries] }
         let seconds = null
         if (swapActiveExercise(projected, swapContext.index, planned, { loggedConfirmed: true, groupDisposition: 'keep' })) {
-          seconds = estimateWorkoutSeconds(projected.entries)
+          seconds = (swapContext.budget > 0 ? estimateSmartWorkoutSeconds : estimateWorkoutSeconds)(projected.entries)
         }
         const count = planned.sets.reduce((total, set, i, sets) => total + (!isWarmupRow(set) && setSpanAt(sets, i)[0] === i ? 1 : 0), 0)
         projection = Object.fromEntries(Object.entries(credits).map(([m, c]) => [m, count * (c.primary + c.secondary)]))
