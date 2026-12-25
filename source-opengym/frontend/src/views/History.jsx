@@ -4,6 +4,9 @@ import { t, tn } from '../lib/i18n.js'
 import { WorkoutRow, DayNoteRow, workoutDetailSheet, logPastWorkoutSheet } from '../sheets.jsx'
 import { Button } from '../components/ui.jsx'
 import Icon from '../components/Icon.jsx'
+import Heatmap from '../components/Heatmap.jsx'
+import { streakWeeks, workoutDay } from '../lib/history.js'
+import { calendarSheet, dayOverrideSheet } from '../sheets.jsx'
 import { dayNoteOf } from '../lib/day-notes.js'
 
 // Newest first: every workout, and in between them the days off you left a note on (#261). A
@@ -23,6 +26,13 @@ export default function History() {
   return <>
     <div className="hdr"><button className="iconbtn" onClick={() => nav('/stats')} aria-label={t('Stats')}><Icon name="chevronLeft" /></button>
       <div style={{ flex: 1, marginInlineStart: 12 }}><h1>{t('History')}</h1><div className="sub">{tn('{0} workout', '{0} workouts', S.workouts.length)}</div></div></div>
+    <div className="card">
+      <h2>{t('Activity (last 12 months)')}</h2>
+      <p className="muted small">{t('{0} workouts · {1} week streak', S.workouts.length, streakWeeks(S))}</p>
+      <Heatmap S={S} metric={S.heatmapMetric === 'vol' ? 'vol' : 'time'}
+        onMetricChange={metric => useStore.getState().update(s => { s.heatmapMetric = metric })}
+        onDay={date => { const workouts = S.workouts.filter(w => workoutDay(w) === date); if (workouts.length === 1) workoutDetailSheet(workouts[0]); else if (workouts.length) calendarSheet(date); else dayOverrideSheet(date) }} />
+    </div>
     <Button icon="plus" onClick={logPastWorkoutSheet} style={{ marginBottom: 12 }}>{t('Log a past workout')}</Button>
     {rows.length ? <div className="list">{rows.map(r => r.w
       ? <WorkoutRow key={r.w.id} w={r.w} onClick={() => workoutDetailSheet(r.w)} />

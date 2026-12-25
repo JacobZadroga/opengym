@@ -63,37 +63,17 @@ it('shows a profile when a muscle is tapped and gives a useful sparse-data state
   expect(copy.muscleExcluded).toEqual(['chest'])
 })
 
-it('saves the visualization preference and exposes custom dates', () => {
+it('switches between distinct recency and volume legends without rewriting preferences', () => {
   act(() => root.render(<MuscleDevelopment S={state} />))
-  expect(host.querySelectorAll('select')).toHaveLength(0)
-  choose('Visualization', 'Strength progression')
-  const copy = { ...state }
-  mocks.update.mock.calls.at(-1)[0](copy)
-  expect(copy.muscleDevelopmentMode).toBe('strength')
-  choose('Reporting period', 'Custom')
-  expect(host.querySelectorAll('input[type=date]')).toHaveLength(2)
+  expect(host.querySelector('[aria-label="Last trained legend"]')).toBeTruthy()
+  act(() => [...host.querySelectorAll('button')].find(b => b.textContent === '14-day volume').click())
+  expect(host.querySelector('[aria-label="14-day volume legend"]')).toBeTruthy()
+  expect(mocks.update).not.toHaveBeenCalled()
 })
 
-
-function setDates(fromValue, throughValue) {
-  if (!host.querySelector('input[type=date]')) choose('Reporting period', 'Custom')
-  const [from, through] = host.querySelectorAll('input[type=date]')
-  for (const [input, value] of [[from, fromValue], [through, throughValue]]) {
-    act(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
-      descriptor.set.call(input, value)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      input.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-  }
-}
-
-it('only uses valid weigh-ins on or before the end of the chosen range', () => {
+it('does not use future weigh-ins for fatigue', () => {
   act(() => root.render(<MuscleDevelopment S={{ ...state, bodyweight: [
-    { d: '2026-10-12', w: 180 }, { d: '2026-10-20', w: 195 }, { d: '2026-10-17', w: Infinity },
+    { d: '2026-01-12', w: 180 }, { d: '9999-01-20', w: 195 }, { d: '2026-01-17', w: Infinity },
   ] }} />))
-  setDates('2026-10-01', '2026-10-18')
   expect(mocks.fatigueOptions.mock.lastCall[0].bodyweightKg).toBeCloseTo(81.65, 1)
-  setDates('2026-10-01', '2026-10-10')
-  expect(mocks.fatigueOptions.mock.lastCall[0].bodyweightKg).toBeUndefined()
 })

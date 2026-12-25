@@ -32,7 +32,7 @@ function strengthDirection(value) {
   return value > 0 ? 'up' : 'down'
 }
 
-function View({ view, levels, onMuscle, selected, signed, valueLabels }) {
+function View({ view, levels, onMuscle, selected, signed, valueLabels, statuses }) {
   const activate = (event, slug) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
     if (event.key === ' ') event.preventDefault()
@@ -47,6 +47,7 @@ function View({ view, levels, onMuscle, selected, signed, valueLabels }) {
           key={slug + i}
           className={'bm-m l' + (levels[slug] || 0) + (selected === slug ? ' sel' : '') + (signed ? ' bm-' + strengthDirection(signed[slug]) : '')}
           d={d}
+          data-muscle-status={statuses?.[slug]}
           onClick={onMuscle ? () => onMuscle(slug) : undefined}
           onKeyDown={onMuscle ? event => activate(event, slug) : undefined}
           role={onMuscle ? 'button' : undefined}
@@ -67,7 +68,7 @@ function View({ view, levels, onMuscle, selected, signed, valueLabels }) {
  * `{ at, level, exclusive? }` `thresholds` for a fixed absolute scale (recovery views use this
  * to keep their semantic bands stable); omitting it preserves the balance behavior.
  */
-export default function BodyMap({ load = {}, thresholds, signed, valueLabels, body = 'male', onMuscle, selected, className = '' }) {
+export default function BodyMap({ load = {}, thresholds, signed, valueLabels, statuses, body = 'male', onMuscle, selected, className = '' }) {
   const paths = useBodyPaths()
   // Both directions share the same magnitude scale. Missing and displayed zero
   // remain neutral rather than suppressing the intensity of actual changes.
@@ -79,8 +80,8 @@ export default function BodyMap({ load = {}, thresholds, signed, valueLabels, bo
   return (
     <div className={'bodymap ' + className}>
       {g ? <>
-        <View view={g.front} levels={levels} onMuscle={onMuscle} selected={selected} signed={signed} valueLabels={valueLabels} />
-        <View view={g.back} levels={levels} onMuscle={onMuscle} selected={selected} signed={signed} valueLabels={valueLabels} />
+        <View view={g.front} levels={levels} onMuscle={onMuscle} selected={selected} signed={signed} valueLabels={valueLabels} statuses={statuses} />
+        <View view={g.back} levels={levels} onMuscle={onMuscle} selected={selected} signed={signed} valueLabels={valueLabels} statuses={statuses} />
       </> : <div className="bm-ph" aria-hidden="true" />}
     </div>
   )

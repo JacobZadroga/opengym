@@ -10,7 +10,7 @@ const modes = [{ value: 'smooth', label: 'Smoothed' }, { value: 'raw', label: 'R
 const labels = { up: 'Trending up', down: 'Trending down', steady: 'Holding steady', insufficient: 'Not enough readings yet', limited: 'Limited coverage' }
 const formatBpm = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 
-export default function RestingHeartRateChart({ entries, title = 'Resting heart rate', action }) {
+export default function RestingHeartRateChart({ entries, title = 'Resting heart rate', action, summary }) {
   const today = todayISO()
   const [range, setRange] = useState(30)
   const [mode, setMode] = useState('smooth')
@@ -29,6 +29,7 @@ export default function RestingHeartRateChart({ entries, title = 'Resting heart 
   const smoothMode = mode === 'smooth'
   return <section className="card rhr-graph-card" aria-label={title}>
     <div className="rhr-graph-head"><h2>{title}</h2>{action}</div>
+    {summary}
     <div className="rhr-graph-controls">
       <div role="group" aria-label="Heart rate time range"><Segmented value={range} onChange={setRange} options={ranges} /></div>
       <div role="group" aria-label="Heart rate graph mode"><Segmented value={mode} onChange={setMode} options={modes} /></div>

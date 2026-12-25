@@ -17,7 +17,8 @@ vi.mock('../components/Heatmap.jsx', () => ({ default: () => React.createElement
 vi.mock('../components/LineChart.jsx', () => ({ default: () => React.createElement('div') }))
 vi.mock('../components/BodyMap.jsx', () => ({ default: () => React.createElement('div'), BodyMapLegend: () => null }))
 
-import Stats, { WeeklyPlanVolume } from './Stats.jsx'
+import Stats from './Stats.jsx'
+import WeeklyPlanVolume from '../components/WeeklyPlanVolume.jsx'
 
 const press = { id: 'press', n: 'Press', primaries: ['chest'], secondaries: ['triceps'], custom: true }
 const state = over => ({
@@ -79,30 +80,9 @@ describe('Stats — weekly muscle volume from the plan', () => {
     expect(card().querySelector('.weekly-plan-toggle').textContent).toBe('Show less')
   })
 
-  it('sits on Stats right after Muscle balance, and only once there are routines', () => {
+  it('leaves planned volume off the main Stats overview', () => {
     mocks.S = state()
     act(() => root.render(<Stats />))
-    const balance = [...host.querySelectorAll('.card h2')].find(h => h.textContent.startsWith('Muscle balance'))?.closest('.card')
-    expect(balance).toBeTruthy()
-    expect(balance.nextElementSibling).toBe(card())
-    expect(card().id).toBe('weekly-volume')
-    mocks.S = state({ routines: [], week: {} })
-    act(() => root.render(<Stats />))
     expect(card()).toBeNull()
-  })
-
-  it('scrolls itself into view when Plan links here', () => {
-    vi.useFakeTimers()
-    try {
-      window.location.hash = '#/stats?focus=weekly-volume'
-      mocks.S = state()
-      const scroll = vi.fn()
-      const orig = Element.prototype.scrollIntoView
-      Element.prototype.scrollIntoView = scroll
-      act(() => root.render(<Stats />))
-      act(() => { vi.advanceTimersByTime(50) })
-      Element.prototype.scrollIntoView = orig
-      expect(scroll).toHaveBeenCalledTimes(1)
-    } finally { vi.useRealTimers() }
   })
 })
