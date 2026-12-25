@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { bodySignals, weekHeartRate, liftSignals } from '../lib/stats-overview.js'
+import { weightSignals, weekHeartRate, liftSignals } from '../lib/stats-overview.js'
 import { buildMuscleHistory } from '../lib/muscle-intelligence.js'
-import { measurementUnit, toMeasurementDisplay } from '../lib/measurements.js'
 import { useStore } from '../store/useStore.js'
 import { EXIDX, matchExercise, betterWeight, isAssisted } from '../lib/exercises.js'
 import { setLabel, modeOf, effortOf, entriesForExercise, metricEntriesForExercise, metricModeForEntry, bestWeightForEntry, completedRepsOf, workoutDay, workoutAt } from '../lib/history.js'
@@ -398,28 +397,19 @@ export default function Stats() {
   const S = useStore(s => s.S)
   const today = todayISO()
   const [days, setDays] = useState(30)
-  const body = useMemo(() => bodySignals(S.bodyweight, S.measurements, today, S.unit), [S.bodyweight, S.measurements, today, S.unit])
+  const weight = useMemo(() => weightSignals(S.bodyweight, today), [S.bodyweight, today])
   const heart = useMemo(() => weekHeartRate(S.restingHeartRate, today), [S.restingHeartRate, today])
   const history = useMemo(() => buildMuscleHistory({ workouts: S.workouts, catalogue: EXIDX, date: today, secondaryCredit: S.muscleSecondaryCredit }), [S.workouts, today, S.muscleSecondaryCredit])
   const lifts = useMemo(() => liftSignals(history, S, days), [history, S, days])
-  const waistUnit = measurementUnit(S.unit)
-  const waistPoints = useMemo(() => body.waistPoints.map(p => ({...p, y: toMeasurementDisplay(p.y, S.unit)})), [body.waistPoints, S.unit])
   return <>
-    <div className="hdr"><div><h1>{t('Stats')}</h1><div className="sub">{t('Body composition, heart rate and training')}</div></div>
+    <div className="hdr"><div><h1>{t('Stats')}</h1><div className="sub">{t('Body weight, heart rate and training')}</div></div>
       <button className="iconbtn" onClick={() => nav('/history')} aria-label={t('History')}><Icon name="history" /></button></div>
-    <section className="card" aria-label={t('Body weight and waist')}>
-      <h2>{t('Body weight and waist')}</h2>
-      <h3>{body.current == null ? t('No recent weigh-ins') : show(body.current) + ' ' + S.unit}</h3>
-      <p className="muted small">{t('7-day average · {0} recorded days', body.count)}</p>
-      <p>{body.delta == null ? t('Limited history: record at least 3 days in each week to compare.') : t('{0} {1} versus the 7-day average 30 days ago', signed(body.delta), S.unit)}</p>
-      {body.weightPoints.length > 0 && <LineChart points={body.weightPoints} h={125} unit={S.unit} goal={S.targetW} dotsOnly />}
-      {body.latestWaist && <>
-        <h3>{t('Waist')} · {show(toMeasurementDisplay(body.latestWaist.waist, S.unit))} {waistUnit}</h3>
-        <p className="muted small">{body.waistDelta == null ? t('Limited waist history in this period.') :
-          t('{0} {1} since {2}', signed(toMeasurementDisplay(Math.abs(body.waistDelta), S.unit) * Math.sign(body.waistDelta)), waistUnit, fmtDate(body.earlierWaist.d, true))}</p>
-        {waistPoints.length > 0 && <LineChart points={waistPoints} h={110} unit={waistUnit} dotsOnly />}
-        {body.steadyAndShrinking && <p>{t('Weight is steady while waist is smaller. These are separate measurements.')}</p>}
-      </>}
+    <section className="card" aria-label={t('Body weight')}>
+      <h2>{t('Body weight')}</h2>
+      <h3>{weight.current == null ? t('No recent weigh-ins') : show(weight.current) + ' ' + S.unit}</h3>
+      <p className="muted small">{t('7-day average · {0} recorded days', weight.count)}</p>
+      <p>{weight.delta == null ? t('Limited history: record at least 3 days in each week to compare.') : t('{0} {1} versus the 7-day average 30 days ago', signed(weight.delta), S.unit)}</p>
+      {weight.points.length > 0 && <LineChart points={weight.points} h={125} unit={S.unit} goal={S.targetW} dotsOnly />}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button size="sm" onClick={() => bwSheet()}>{t('Log weight')}</Button>
         {!!S.bodyweight?.length && <Button size="sm" onClick={weighInsSheet}>{t('All weigh-ins')}</Button>}

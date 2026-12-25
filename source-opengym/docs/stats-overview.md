@@ -1,6 +1,6 @@
 # Stats overview
 
-Stats prioritizes body weight and waist, resting heart rate, lift performance,
+Stats prioritizes body weight, resting heart rate, lift performance,
 and the training map. Workout counts, streak and the annual calendar are in
 History; weekly planned volume is in Plan; detailed exercise charts, search,
 effort and structural balance are in Lift details. The selected muscle profile
@@ -8,9 +8,8 @@ keeps contributions, fatigue and a link to the historical weekly comparison.
 
 - Weight compares recorded days from the latest seven calendar days with the
   seven ending 30 days earlier. Each period needs at least three recorded days
-  for a comparison. Recent waist is compared with the first recorded reading
-  15–36 days ago. Weight within 1 lb (0.45 kg) and waist down at least 0.5 cm
-  is shown as two separate measurements, not a body-composition estimate.
+  for a comparison. Measurements, including waist, remain independently
+  accessible through the existing Measurements screen, with stored records intact.
 - The heart rate summary compares adjacent calendar weeks with at least three
   measured dates each. The existing graph and log stay available.
 - Up to five frequently logged lifts compare the highest completed ordinary

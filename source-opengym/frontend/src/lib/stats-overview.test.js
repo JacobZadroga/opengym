@@ -1,16 +1,16 @@
 import { expect, it } from 'vitest'
-import { bodySignals, weekHeartRate, liftSignals, muscleStatus, nextMuscles } from './stats-overview.js'
+import { weightSignals, weekHeartRate, liftSignals, muscleStatus, nextMuscles } from './stats-overview.js'
 import { buildMuscleHistory } from './muscle-intelligence.js'
 const today='2026-12-28'
-it('separates steady body weight from a shrinking waist',()=>{
-  const body=bodySignals([
+it('compares recorded weight averages without filling missing dates',()=>{
+  const weight=weightSignals([
     ...[22,24,28].map(d=>({d:'2026-12-'+d,w:180})),
     ...[22,25,28].map(d=>({d:'2026-11-'+d,w:180.5})),
-  ],[{d:'2026-12-03',waist:95},{d:'2026-12-25',waist:92}],today,'lb')
-  expect(body.delta).toBe(-.5)
-  expect(body.waistDelta).toBe(-3)
-  expect(body.steadyAndShrinking).toBe(true)
-  expect(bodySignals([{d:today,w:180}],[],today,'lb').delta).toBeNull()
+  ],today)
+  expect(weight.delta).toBe(-.5)
+  expect(weight.count).toBe(3)
+  expect(weight.points).toHaveLength(6)
+  expect(weightSignals([{d:today,w:180}],today).delta).toBeNull()
 })
 it('counts actual resting heart rate days without filling gaps',()=>{
   const rows=[22,24,28,16,18,20].map(d=>({d:'2026-12-'+d,bpm:d>21?61:64}))

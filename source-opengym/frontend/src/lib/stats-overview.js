@@ -18,21 +18,14 @@ const distinctDaily = (rows, today, field) => {
 }
 const point = (d, y) => ({ d, t: Date.parse(d + 'T12:00:00'), y })
 
-export function bodySignals(weight, measurements, today, unit) {
+export function weightSignals(weight, today) {
   const weights = distinctDaily(weight, today, 'w')
   const recent = weights.filter(e => within(e.d, today, 0, 6))
   const previous = weights.filter(e => within(e.d, today, 30, 36))
   const current = average(recent.map(e => e.w))
   const delta = recent.length >= 3 && previous.length >= 3 ? current - average(previous.map(e => e.w)) : null
-  const waist = distinctDaily(measurements, today, 'waist')
-  const latest = waist.at(-1)
-  const earlier = waist.filter(e => within(e.d, today, 15, 36)).at(0)
-  const waistDelta = latest && within(latest.d, today, 0, 14) && earlier ? latest.waist - earlier.waist : null
-  const weightBand = unit === 'lb' ? 1 : .45
-  return { current, count: recent.length, previousCount: previous.length, delta, latestWaist: latest, earlierWaist: earlier,
-    waistDelta, steadyAndShrinking: delta != null && Math.abs(delta) < weightBand && waistDelta != null && waistDelta <= -.5,
-    weightPoints: weights.filter(e => within(e.d, today, 0, 36)).map(e => point(e.d, e.w)),
-    waistPoints: waist.filter(e => within(e.d, today, 0, 36)).map(e => point(e.d, e.waist)),
+  return { current, count: recent.length, previousCount: previous.length, delta,
+    points: weights.filter(e => within(e.d, today, 0, 36)).map(e => point(e.d, e.w)),
   }
 }
 
