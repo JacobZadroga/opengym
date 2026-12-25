@@ -32,3 +32,10 @@
 @media (max-width: 440px) {
   .muscle-development .muscle-controls { grid-template-columns: minmax(0, 1fr); }
 }
+.muscle-development [data-muscle-status="red"] { --map-status:var(--red); }
+.muscle-development [data-muscle-status="orange"] { --map-status:var(--orange); }
+.muscle-development [data-muscle-status="yellow"] { --map-status:var(--yellow); }
+.muscle-development [data-muscle-status="green"] { --map-status:var(--green); }
+.muscle-development [data-muscle-status="unknown"] { --map-status:var(--bm-base,var(--surface-2)); }
+.muscle-development .bm-m[data-muscle-status] { fill:var(--map-status); }
+.muscle-development .muscle-direction-legend [data-muscle-status] { background:var(--map-status); border:1px solid var(--sep); }

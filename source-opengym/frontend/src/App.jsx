@@ -36,7 +36,8 @@ import RoutineEdit from './views/RoutineEdit.jsx'
 import PlanJSON from './views/PlanJSON.jsx'
 import RestingHeartRate from './views/RestingHeartRate.jsx'
 import Workout from './views/Workout.jsx'
-import Stats from './views/Stats.jsx'
+import Stats, { LiftDetails } from './views/Stats.jsx'
+import TrainingBreakdown from './views/TrainingBreakdown.jsx'
 import History from './views/History.jsx'
 import Library from './views/Library.jsx'
 import Muscles from './views/Muscles.jsx'
@@ -215,6 +216,8 @@ function Shell() {
               <Route path="/plan/r/:id" element={<RoutineEdit />} />
               <Route path="/workout" element={<Workout />} />
               <Route path="/stats" element={<Stats />} />
+              <Route path="/stats/lifts" element={<LiftDetails />} />
+              <Route path="/stats/training-breakdown" element={<TrainingBreakdown />} />
               <Route path="/history" element={<History />} />
               <Route path="/library" element={<Library />} />
               <Route path="/muscles" element={<Muscles />} />

@@ -325,15 +325,15 @@ describe('Plan — someone else’s queue, and a broken one', () => {
 })
 
 describe('Plan — Schedule extras', () => {
-  it('links to the weekly muscle volume in Stats', () => {
+  it('shows weekly muscle volume directly in Plan', () => {
     mount()
-    click(byLabel('Weekly muscle volume') || [...host.querySelectorAll('.plan-link button')][0])
-    expect(mocks.nav).toHaveBeenCalledWith('/stats?focus=weekly-volume')
+    expect(host.querySelector('[data-weekly-muscle-volume]')).toBeTruthy()
+    expect(mocks.nav).not.toHaveBeenCalledWith('/stats?focus=weekly-volume')
   })
 
-  it('has no volume link before there is a routine (Stats has no card to show then)', () => {
+  it('does not show weekly volume before there is a routine', () => {
     mount({ routines: [], week: {} })
-    expect(host.querySelector('.plan-link')).toBe(null)
+    expect(host.querySelector('[data-weekly-muscle-volume]')).toBeNull()
   })
 
   it('switches to Routines and remembers it for next time', () => {
