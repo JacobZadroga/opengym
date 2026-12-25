@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ state: {}, nav: vi.fn() }))
 vi.mock('../store/useStore.js', () => ({ useStore: select => select({ S: mocks.state }) }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.nav }))
 vi.mock('../sheets.jsx', () => ({
-  bwSheet: vi.fn(), goalSheet: vi.fn(), calendarSheet: vi.fn(), workoutDetailSheet: vi.fn(),
+  bwSheet: vi.fn(), weighInsSheet: vi.fn(), goalSheet: vi.fn(), calendarSheet: vi.fn(), workoutDetailSheet: vi.fn(),
   exerciseHistorySheet: vi.fn(), WorkoutRow: () => null, bwDeltaColor: () => 'inherit',
 }))
 
@@ -59,4 +59,19 @@ it('keeps log and history available before there are readings', () => {
   expect(card().textContent).toContain('No readings in this range.')
   click('Log & history')
   expect(mocks.nav).toHaveBeenCalledWith('/resting-heart-rate')
+})
+
+it('leads with weight without displaying waist trends; preserves measurement data and navigation', () => {
+  mocks.state.bodyweight = [{ d:'2026-10-18', w:180 }, { d:'2026-10-21', w:179 }]
+  mocks.state.measurements = [{ d:'2026-09-24', waist:93 }, { d:'2026-10-21', waist:88 }]
+  const measurements = structuredClone(mocks.state.measurements)
+  act(() => root.render(<Stats />))
+  const hero = host.querySelector('section[aria-label="Body weight"]')
+  expect(hero).toBeTruthy()
+  expect(hero.textContent).toContain('179.5 lb')
+  expect(hero.textContent).not.toMatch(/waist/i)
+  expect(hero.querySelectorAll('.chart').length).toBeLessThan(2)
+  act(() => [...hero.querySelectorAll('button')].find(b => b.textContent === 'Measurements').click())
+  expect(mocks.nav).toHaveBeenCalledWith('/measurements')
+  expect(mocks.state.measurements).toEqual(measurements)
 })
